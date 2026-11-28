@@ -18,7 +18,7 @@ class HelpProtocolTests(unittest.IsolatedAsyncioTestCase):
             server = Path(__file__).resolve().parents[1] / "server.py"
             params = StdioServerParameters(
                 command=sys.executable, args=["-B", str(server)],
-                env={"LOW_POLY_WORKSPACE_DIR": str(workspace)},
+                env={"LOW_POLY_WORKSPACE_DIR": str(workspace), "LOW_POLY_UPDATE_CHECK": "0"},
             )
             async with Client(params, read_timeout_seconds=15) as client:
                 tools = {tool.name: tool for tool in (await client.list_tools()).tools}

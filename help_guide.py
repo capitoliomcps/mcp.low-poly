@@ -4,9 +4,22 @@ from copy import deepcopy
 from typing import Literal
 
 
-HelpTopic = Literal["start", "environment", "trajectory", "cameras", "export", "troubleshooting"]
+HelpTopic = Literal["start", "environment", "trajectory", "cameras", "export", "updates", "troubleshooting"]
 
 _TOPICS = {
+    "updates": {
+        "title": "Verificar atualização",
+        "summary": "Confira a versão disponível e leia o que mudou antes de atualizar.",
+        "steps": [
+            "Ao conectar, o MCP consulta a última release estável no GitHub. Quando houver uma versão nova, o agente informa as versões e pergunta “Tem atualização, posso instalar?”.",
+            "Peça para conferir atualizações a qualquer momento. Use force=true para refazer a consulta sem esperar o cache de 15 minutos.",
+            "Pergunte o que mudou para ler as notas instaladas ou disponíveis. A instalação ocorre quando você autoriza a atualização.",
+            "Se a consulta estiver indisponível, continue o trabalho. Para desativar as consultas, configure LOW_POLY_UPDATE_CHECK=0 no .env e reconecte o MCP.",
+        ],
+        "examples": ["Confira se há atualização do LOW POLY DIRECTOR.", "O que mudou na última atualização?"],
+        "tools": ["check_low_poly_updates", "get_low_poly_update_notes"],
+        "next": {"topic": "start", "action": "Continue a direção com a versão instalada ou autorize a atualização apresentada."},
+    },
     "start": {
         "title": "Começar pelo chat",
         "summary": "Descreva o que deve aparecer e acompanhe a primeira composição no painel.",

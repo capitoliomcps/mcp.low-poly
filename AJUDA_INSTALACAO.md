@@ -52,6 +52,10 @@ Também pode anexar um esboço em **Referências → Trajetória**, com uma lege
 
 ## Resolver problemas
 
+O MCP verifica atualizações ao conectar. Quando uma versão nova estiver disponível, o agente informa as versões e pergunta **“Tem atualização, posso instalar?”**. Peça **“O que mudou?”** para ver as notas antes de decidir. Para consultar a qualquer momento, peça **“Confira se há atualização do LOW POLY DIRECTOR”**.
+
+A consulta pública ao GitHub usa um tempo curto de espera e cache de 15 minutos. Se a rede estiver indisponível, o trabalho continua com a versão instalada. Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar essa consulta.
+
 | Situação | Como conferir |
 | --- | --- |
 | O Docker não responde | Abra o Docker Desktop ou inicie o serviço Docker instalado. Execute novamente o diagnóstico. |
@@ -84,7 +88,7 @@ Depois de revisar os arquivos, criar o commit e a tag, publique a branch e a tag
 ```sh
 docker compose --env-file ../.env --profile tools build github
 docker compose --env-file ../.env --profile tools run --rm -T github status
-docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.2.0
+docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.2.1
 ```
 
-Para criar a página da versão, use `github release --tag v0.2.0 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.
+Para criar a página da versão, use `github release --tag v0.2.1 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.

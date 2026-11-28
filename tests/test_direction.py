@@ -28,7 +28,7 @@ class DirectionProtocolTests(unittest.IsolatedAsyncioTestCase):
             transport = StdioServerParameters(
                 command=sys.executable,
                 args=["-B", str(ROOT / "server.py")],
-                env={"LOW_POLY_WORKSPACE_DIR": str(workspace)},
+                env={"LOW_POLY_WORKSPACE_DIR": str(workspace), "LOW_POLY_UPDATE_CHECK": "0"},
             )
             async with Client(transport, read_timeout_seconds=15) as client:
                 tools = await client.list_tools()

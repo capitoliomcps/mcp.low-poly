@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.2.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.2.1** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -71,7 +71,15 @@ mkdir -p output
 docker compose --env-file .env build low-poly
 ```
 
-O contêiner opera sem rede depois de instalado. O fluxo local usa somente dependências de renderização e os arquivos do projeto. O `.env` e a pasta de saídas ficam fora do contexto de build.
+A conexão inicial consulta a última release estável do GitHub, publicamente. A composição e a captura usam as dependências de renderização e os arquivos do projeto. O `.env` e a pasta de saídas ficam fora do contexto de build.
+
+## Verificar atualizações
+
+Ao conectar o MCP, o agente recebe o resultado da consulta de versão. Se houver uma release mais recente, ele informa a versão disponível e pergunta **“Tem atualização, posso instalar?”**. A consulta fica em cache por 15 minutos. Uma falha de rede mantém o trabalho disponível e pode ser consultada novamente.
+
+Peça **“Confira se há atualização do LOW POLY DIRECTOR”** para consultar manualmente, ou **“O que mudou na última atualização?”** para ler as notas instaladas. A consulta também está disponível no recurso `low-poly://updates`.
+
+Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalação de uma atualização ocorre após autorização do usuário.
 
 ## Ferramentas MCP
 
@@ -79,6 +87,8 @@ O contêiner opera sem rede depois de instalado. O fluxo local usa somente depen
 | --- | --- |
 | `get_low_poly_help` | Oferece ajuda guiada sobre início, ambiente, trajetória, câmeras, exportação e problemas. |
 | `get_low_poly_status` | Confere versão, dependências e acesso à pasta de cenas e apresenta correções. |
+| `check_low_poly_updates` | Compara a versão instalada com a última release estável. Use `force=true` para consultar novamente. |
+| `get_low_poly_update_notes` | Entrega as notas da versão instalada ou da release disponível. |
 | `plan_low_poly_direction` | Orienta a interpretação do pedido e a próxima ação, com preenchimento guiado ou completo. |
 | `open_low_poly_director` | Abre a interface e acompanha o projeto ou a cena indicada. |
 | `get_low_poly_capabilities` | Consulta o esquema de cena e o exemplo pronto. |

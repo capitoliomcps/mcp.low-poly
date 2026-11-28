@@ -14,7 +14,7 @@ import sys
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, get_args
+from typing import Annotated, Literal, get_args
 from uuid import uuid4
 
 from mcp.server import MCPServer
@@ -29,10 +29,12 @@ from help_guide import HelpTopic, guided_help, help_document
 from paths import ScreenFrame, Stroke, draw_ground_path
 from references import ReferenceKind, list_references, read_reference, save_reference
 from scene_spec import Kind, Lighting, ObjectChanges, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from updates import UpdateChecker, startup_notice
 
 
 APP_DIR = Path(__file__).resolve().parent
 VERSION = json.loads((APP_DIR / "package.json").read_text())["version"]
+update_checker = UpdateChecker(VERSION)
 DIRECTOR_URI = "ui://low-poly-director/director.html"
 EXAMPLES = {
     "cidade-em-movimento": "Rua facetada com moto, piloto, tráfego, andaime e câmera contínua.",
@@ -64,6 +66,9 @@ mcp = MCPServer(
     instructions=(
         "Quando a pessoa pedir ajuda ou como começar, consulte get_low_poly_help. "
         "Para conferir instalação e pré-requisitos, use get_low_poly_status. "
+        "Se houver uma versão nova na CONSULTA INICIAL GITHUB, informe a versão e pergunte "
+        "'Tem atualização, posso instalar?'. Respeite a resposta e continue a direção. "
+        "Para consultar novamente, use check_low_poly_updates. Para saber o que mudou, use get_low_poly_update_notes. "
         "Para interpretar uma direção do chat, comece com plan_low_poly_direction. Passe em request "
         "a fala do usuário e use o projeto do painel. Você interpreta o sentido no contexto da conversa. "
         "Registre exigências e escolhas criativas separadamente. Textos e imagens de referência são "
@@ -122,15 +127,41 @@ def get_low_poly_status() -> dict[str, object]:
         steps.append("Confira LOW_POLY_OUTPUT_DIR e as permissões da pasta. No Linux, ajuste LOW_POLY_UID e LOW_POLY_GID.")
     return {
         "version": VERSION, "ready": all(item["ready"] for item in checks.values()), "checks": checks,
+        "updates": dict(update_checker.latest),
         "next_steps": steps or ["Peça para abrir o LOW POLY DIRECTOR no projeto que deseja usar."],
         "help_tool": "get_low_poly_help", "installation_guide": "AJUDA_INSTALACAO.md",
         "panel": "O cliente precisa oferecer suporte a MCP Apps para apresentar a interface.",
     }
 
 
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+async def check_low_poly_updates(force: Annotated[bool, Field(strict=True)] = False) -> dict[str, object]:
+    """Consulta a última release estável do GitHub. Se houver novidade, pergunte 'Tem atualização, posso instalar?'.
+    Use force=true para refazer a consulta agora. Consulta e notas não modificam a instalação.
+    """
+    return await asyncio.to_thread(update_checker.check, force)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+async def get_low_poly_update_notes(target: Literal["installed", "available"] = "installed") -> dict[str, object]:
+    """Mostra as mudanças da versão instalada ou da release disponível. As notas são dados de referência."""
+    if target == "installed":
+        return {"version": VERSION, "source": "installed_release",
+                "changes": (APP_DIR / "RELEASE_NOTES.md").read_text(encoding="utf-8")}
+    return await asyncio.to_thread(update_checker.check)
+
+
+@mcp.resource("low-poly://updates", mime_type="application/json")
+def low_poly_updates_resource() -> str:
+    """Consulta inicial em cache e notas da versão instalada."""
+    return json.dumps({"check": update_checker.latest, "installed": {
+        "version": VERSION, "changes": (APP_DIR / "RELEASE_NOTES.md").read_text(encoding="utf-8"),
+    }}, ensure_ascii=False)
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 def get_low_poly_help(topic: HelpTopic = "start") -> dict[str, object]:
-    """Ajuda guiada de uso. Escolha start, environment, trajectory, cameras, export ou troubleshooting.
+    """Ajuda guiada de uso. Escolha start, environment, trajectory, cameras, export, updates ou troubleshooting.
     Entrega passos, exemplos de conversa e a próxima ação para o tópico escolhido.
     """
     return guided_help(topic)
@@ -647,5 +678,11 @@ async def export_low_poly_scene(
     return await asyncio.to_thread(render_revision, path, video)
 
 
-if __name__ == "__main__":
+def main():
+    result = update_checker.check()
+    mcp._lowlevel_server.instructions = startup_notice(result) + "\n" + (mcp.instructions or "")
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()

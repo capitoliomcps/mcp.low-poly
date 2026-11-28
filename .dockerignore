@@ -9,6 +9,8 @@
 !direction_method.py
 !paths.py
 !help_guide.py
+!updates.py
+!RELEASE_NOTES.md
 !examples/
 !examples/*.json
 !scripts/

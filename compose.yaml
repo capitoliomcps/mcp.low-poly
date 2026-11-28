@@ -2,17 +2,17 @@ name: low-poly-director
 services:
   low-poly:
     build: .
-    image: low-poly-director:0.2.0
+    image: low-poly-director:0.2.1
     init: true
     stdin_open: true
     tmpfs:
       - /tmp:rw,exec,nosuid,nodev,size=512m,mode=1777
-    network_mode: none
     user: "${LOW_POLY_UID:-1000}:${LOW_POLY_GID:-1000}"
     environment:
       HOME: /tmp
       LOW_POLY_PUBLIC_WORKSPACE: ${LOW_POLY_OUTPUT_DIR:-}
       LOW_POLY_RENDER_TIMEOUT_SECONDS: ${LOW_POLY_RENDER_TIMEOUT_SECONDS:-900}
+      LOW_POLY_UPDATE_CHECK: ${LOW_POLY_UPDATE_CHECK:-1}
     volumes:
       - type: bind
         source: ${LOW_POLY_OUTPUT_DIR:-./output}
