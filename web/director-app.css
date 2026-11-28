@@ -58,9 +58,33 @@ main { padding-bottom: 32px; }
 .scene-ident h2 { margin-top:4px; font:540 clamp(32px,4.2vw,52px)/1.05 var(--sans); letter-spacing:-.065em; overflow-wrap:anywhere; }
 .revision,.monitor-foot,.timeline-scale,.reference-count { font:11px var(--mono); font-variant-numeric: tabular-nums; }
 .revision { color:var(--engraved); white-space:nowrap; padding-bottom:3px; font-size:10px; }
-.project-form { display:flex; align-items:center; padding:12px; margin:0 0 16px; gap:10px; border:1px solid var(--rail); border-radius:6px; background:var(--console); color:var(--soft); font-size:12px; }
-.project-form input { flex:1; min-width:0; padding:7px 9px; border:1px solid var(--rail); background:var(--desk); border-radius:4px; }
-.project-form button { padding:6px 12px; color:#211810; background:var(--amber); border-radius:4px; font-weight:650; }
+.project-form { display:flex; align-items:flex-start; flex-wrap:wrap; padding:16px; margin:0 0 16px; gap:12px; border:1px solid var(--rail); border-radius:6px; background:var(--console); color:var(--soft); font-size:12px; }
+.project-fields { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:12px; align-items:center; flex:1 1 400px; min-width:0; }
+.project-form input { width:100%; min-width:0; padding:9px; border:1px solid var(--rail); background:var(--desk); border-radius:4px; }
+.project-folder-field { display:flex; gap:10px; align-items:center; flex-wrap:wrap; min-width:0; }
+#project-folder { flex:1 1 180px; overflow-wrap:anywhere; color:var(--paper); line-height:1.5; }
+.project-folder-note { grid-column:2; color:var(--engraved); font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+#open-project,#folder-use { padding:9px 14px; min-height:36px; color:#211810; background:var(--amber); border-radius:4px; font-size:12px; font-weight:650; }
+.secondary-button { padding:8px 10px; min-height:36px; border:1px solid var(--rail); border-radius:4px; background:#282c2d; color:var(--paper); font:12px var(--sans); }
+.secondary-button:enabled:hover { border-color:var(--amber); color:var(--amber); }
+#project-error { flex-basis:100%; padding:0; }
+.visually-hidden { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.folder-picker { width:min(560px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:22px; border:1px solid var(--rail); border-radius:12px; background:var(--console); color:var(--paper); color-scheme:dark; }
+.folder-picker::backdrop { background:#000a; }
+.folder-picker h3 { font-size:18px; font-weight:580; letter-spacing:-.035em; }
+.folder-intro,.folder-status { margin-top:8px; color:var(--soft); font-size:12px; line-height:1.5; }
+.folder-status[data-error="true"] { color:var(--fault); }
+.folder-roots { display:flex; gap:6px; flex-wrap:wrap; padding-block:16px; }
+.folder-path-form { display:flex; gap:6px; }
+#folder-path { min-width:0; flex:1; border:1px solid var(--rail); border-radius:4px; padding:8px; background:var(--desk); color:var(--paper); font-size:12px; }
+.folder-current { display:flex; gap:10px; align-items:center; margin-block:14px 8px; }
+#folder-current-name { min-width:0; font-size:12px; overflow-wrap:anywhere; }
+.folder-list { list-style:none; padding:0; max-height:260px; min-height:100px; overflow-y:auto; border-block:1px solid var(--rail); }
+.folder-list button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:8px; text-align:left; font-size:13px; color:var(--paper); overflow-wrap:anywhere; }
+.folder-list button:hover { color:var(--amber); background:#282c2d; }
+.folder-list button .chevron { margin-left:auto; transform:rotate(-45deg); flex:none; }
+.folder-actions { display:flex; justify-content:flex-end; gap:8px; padding-top:16px; }
+@media (max-width:479px) { .project-fields { grid-template-columns:minmax(0,1fr); gap:8px; } .project-folder-note { grid-column:1; } #project-folder-label { margin-top:8px; } .folder-picker { padding:16px; } }
 .workspace { display:grid; align-items:start; grid-template-columns:minmax(0,1fr); gap:22px; }
 .preview { min-width:0; background:var(--console); border:1px solid var(--rail); border-radius:10px; }
 .monitor-bar,.monitor-foot,.transport-top,.reference-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; }

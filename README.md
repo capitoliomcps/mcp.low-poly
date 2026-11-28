@@ -1,12 +1,14 @@
 # LOW POLY DIRECTOR
 
-**v0.2.2** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.2.3** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
 ## Direção no chat e painel lateral
 
 Com o MCP cadastrado, peça **“Abra o LOW POLY DIRECTOR”** para ver o projeto na lateral. Você pode discutir uma ideia, pedir um plano ou mandar compor a cena. Ao autorizar a criação, o modelo publica a primeira composição assim que a intenção e a disposição dos elementos estiverem claras. Continue orientando pelo chat para ajustar ambiente, formas, câmera e ação na mesma cena. Cada revisão aparece no painel, que consulta o projeto a cada segundo. Use a barra de tempo para conferir o movimento enquanto trabalha.
+
+Clique no nome do projeto para escolher o nome e **onde salvar** antes da primeira cena. Use **Escolher pasta**, navegue até o local desejado e confirme **Usar esta pasta**. O painel mostra o caminho completo da pasta que será criada. Cenas, referências e exportações ficam juntas nesse local. Projetos existentes conservam sua pasta.
 
 O painel está registrado como aba da conversa nos clientes que oferecem a extensão de painéis MCP. Na instalação do Codex com o recurso experimental, `codex features enable enable_mcp_apps` habilita o suporte. O cliente decide como posicionar a tela e quando carregar uma configuração nova. A aba **LOW POLY DIRECTOR** pode ser aberta também no seletor de painéis da conversa, quando o cliente oferece esse acesso. [Documentação dos painéis da conversa](https://developers.openai.com/plugins/build/extensions).
 
@@ -67,6 +69,8 @@ O exportador prefere o Chromium do Playwright. Também aceita o navegador indica
 
 Copie `.env.example` para `.env` se o arquivo ainda não existir. Crie a pasta de saídas antes de iniciar o serviço. Configure `LOW_POLY_OUTPUT_DIR` com o caminho absoluto dessa pasta para receber links do host. No Linux, use o UID e o GID do dono da pasta em `LOW_POLY_UID` e `LOW_POLY_GID`. [Modelo de configuração do MCP](mcp.docker.example.json).
 
+Para disponibilizar outra pasta no seletor usando Docker, informe seu caminho absoluto em `LOW_POLY_PROJECTS_DIR` no `.env` e recrie a conexão. Essa pasta é montada em `/projects`. O painel apresenta o caminho correspondente no host. Na instalação local, o seletor oferece a pasta de trabalho, a pasta pessoal e os volumes disponíveis. `LOW_POLY_PROJECT_ROOTS` permite configurar uma lista JSON de locais adicionais, por exemplo `[{"path":"/projects","public_path":"/caminho/no/host"}]`; no Docker, esses locais também precisam estar montados.
+
 ```sh
 mkdir -p output
 docker compose --env-file .env build low-poly
@@ -92,6 +96,7 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `get_low_poly_update_notes` | Entrega as notas da versão instalada ou da release disponível. |
 | `plan_low_poly_direction` | Orienta a interpretação do pedido e a próxima ação, com preenchimento guiado ou completo. |
 | `open_low_poly_director` | Abre a interface e acompanha o projeto ou a cena indicada. |
+| `get_low_poly_project_location`, `configure_low_poly_project` | Consultam e escolhem a pasta de um projeto antes da primeira cena. |
 | `get_low_poly_capabilities` | Consulta o esquema de cena e o exemplo pronto. |
 | `get_low_poly_example` | Abre o roteiro 3D completo de um exemplo pelo nome. |
 | `create_low_poly_scene` | Compõe uma cena inicial e salva uma revisão. |
@@ -102,4 +107,4 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `apply_low_poly_path` | Aplica um percurso desenhado à câmera, personagem ou objeto da revisão indicada. |
 | `export_low_poly_scene` | Gera o MP4 e seu primeiro quadro. Use `video=false` para apenas o PNG. |
 
-O projeto é um identificador informado na conversa e visto no painel. Cada revisão vive em `output/<projeto>/<cena>/revisions/<revisão>/`. O exportador reaproveita saídas concluídas da mesma revisão.
+O projeto é um identificador informado na conversa e visto no painel. Cada revisão vive em `<pasta-do-projeto>/<cena>/revisions/<revisão>/`. O local padrão continua sendo `output/<projeto>`. O exportador reaproveita saídas concluídas da mesma revisão. O registro `.projects.json` na pasta de trabalho mantém a localização dos projetos entre conexões.

@@ -25,6 +25,7 @@ _TOPICS = {
         "summary": "Descreva o que deve aparecer e acompanhe a primeira composição no painel.",
         "steps": [
             "Peça para abrir o LOW POLY DIRECTOR e informe o nome do projeto, se já tiver um.",
+            "Antes da primeira cena, clique no nome do projeto e em Escolher pasta para definir onde salvar. Confira o caminho e confirme Começar projeto. Projetos existentes mantêm sua pasta.",
             "Diga o assunto, a ação e a impressão que o plano deve causar. O modelo interpreta sua fala e pode publicar a composição inicial assim que os elementos e suas posições estiverem claros.",
             "Continue dirigindo a mesma cena pelo chat. Identificadores dos objetos e revisões permitem corrigir apenas o ponto indicado.",
             "Quando quiser discutir primeiro, diga “só planeje”. A proposta fica no chat até você pedir a criação.",

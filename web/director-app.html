@@ -25,10 +25,33 @@
       <output id="revision" class="revision" hidden></output>
     </div>
     <form id="project-form" class="project-form" hidden>
-      <label for="project-id">Projeto</label>
-      <input id="project-id" required maxlength="48" pattern="[a-z0-9][a-z0-9_\-]{0,47}" autocapitalize="off" spellcheck="false" title="Letras minúsculas, números, hífen e sublinhado.">
-      <button type="submit">Abrir</button>
+      <div class="project-fields">
+        <label for="project-id">Nome do projeto</label>
+        <input id="project-id" required maxlength="48" pattern="[a-z0-9][a-z0-9_\-]{0,47}" autocapitalize="off" spellcheck="false" title="Letras minúsculas, números, hífen e sublinhado.">
+        <span id="project-folder-label">Salvar em</span>
+        <div class="project-folder-field" aria-labelledby="project-folder-label">
+          <span id="project-folder">Carregando pasta…</span>
+          <button id="choose-project-folder" class="secondary-button" type="button" disabled>Escolher pasta</button>
+        </div>
+        <p id="project-folder-note" class="project-folder-note"></p>
+      </div>
+      <button id="open-project" type="submit" disabled>Abrir projeto</button>
+      <p id="project-error" class="error" role="alert" hidden></p>
     </form>
+    <dialog id="folder-picker" class="folder-picker" aria-labelledby="folder-picker-title">
+      <h3 id="folder-picker-title">Escolher onde salvar o projeto</h3>
+      <p class="folder-intro">Escolha a pasta que vai receber o novo projeto.</p>
+      <nav id="folder-roots" class="folder-roots" aria-label="Locais disponíveis"></nav>
+      <form id="folder-path-form" class="folder-path-form">
+        <label class="visually-hidden" for="folder-path">Caminho da pasta</label>
+        <input id="folder-path" type="text" autocomplete="off" spellcheck="false">
+        <button type="submit" class="secondary-button">Ir</button>
+      </form>
+      <div class="folder-current"><button id="folder-parent" class="secondary-button" type="button" disabled>↑ Voltar</button><span id="folder-current-name"></span></div>
+      <p id="folder-status" class="folder-status" role="status" hidden></p>
+      <ul id="folder-list" class="folder-list" aria-label="Pastas"></ul>
+      <footer class="folder-actions"><button id="folder-cancel" class="secondary-button" type="button">Cancelar</button><button id="folder-use" type="button" disabled>Usar esta pasta</button></footer>
+    </dialog>
 
     <div class="workspace">
       <section id="preview" class="preview" aria-label="Monitor de cena" tabindex="0">

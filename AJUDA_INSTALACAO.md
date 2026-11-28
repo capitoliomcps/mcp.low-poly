@@ -18,6 +18,8 @@ Se já existir um `.env`, mantenha seus valores. Para usar a configuração comp
 
 No `.env`, informe `LOW_POLY_OUTPUT_DIR` com o caminho absoluto da pasta que receberá as cenas. No Linux, informe também `LOW_POLY_UID` e `LOW_POLY_GID` com os resultados de `id -u` e `id -g`. Esses valores permitem gravar os arquivos com as permissões do seu usuário.
 
+Antes de iniciar um projeto no painel, clique no nome dele e em **Escolher pasta**. Confirme o local e então clique em **Começar projeto**. Para oferecer outro local do computador dentro do Docker, preencha `LOW_POLY_PROJECTS_DIR` no `.env` com o caminho absoluto de uma pasta existente. O seletor permite navegar dentro das pastas disponibilizadas ao serviço; projetos existentes mantêm seu local.
+
 A instalação baixa as dependências. Depois de construir a imagem, o serviço de cenas pode funcionar localmente sem rede.
 
 ## Conectar ao cliente de IA
@@ -88,7 +90,7 @@ Depois de revisar os arquivos, criar o commit e a tag, publique a branch e a tag
 ```sh
 docker compose --env-file ../.env --profile tools build github
 docker compose --env-file ../.env --profile tools run --rm -T github status
-docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.2.2
+docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.2.3
 ```
 
-Para criar a página da versão, use `github release --tag v0.2.2 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.
+Para criar a página da versão, use `github release --tag v0.2.3 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.

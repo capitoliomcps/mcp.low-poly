@@ -2,7 +2,7 @@ name: low-poly-director
 services:
   low-poly:
     build: .
-    image: low-poly-director:0.2.2
+    image: low-poly-director:0.2.3
     init: true
     stdin_open: true
     tmpfs:
@@ -11,12 +11,16 @@ services:
     environment:
       HOME: /tmp
       LOW_POLY_PUBLIC_WORKSPACE: ${LOW_POLY_OUTPUT_DIR:-}
+      LOW_POLY_PUBLIC_PROJECTS: ${LOW_POLY_PROJECTS_DIR:-${LOW_POLY_OUTPUT_DIR:-}}
       LOW_POLY_RENDER_TIMEOUT_SECONDS: ${LOW_POLY_RENDER_TIMEOUT_SECONDS:-900}
       LOW_POLY_UPDATE_CHECK: ${LOW_POLY_UPDATE_CHECK:-1}
     volumes:
       - type: bind
         source: ${LOW_POLY_OUTPUT_DIR:-./output}
         target: /workspace
+      - type: bind
+        source: ${LOW_POLY_PROJECTS_DIR:-${LOW_POLY_OUTPUT_DIR:-./output}}
+        target: /projects
   github:
     profiles: [tools]
     build:

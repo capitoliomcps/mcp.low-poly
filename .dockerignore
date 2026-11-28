@@ -10,6 +10,7 @@
 !paths.py
 !help_guide.py
 !updates.py
+!projects.py
 !RELEASE_NOTES.md
 !examples/
 !examples/*.json

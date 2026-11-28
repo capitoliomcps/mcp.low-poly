@@ -1,9 +1,10 @@
-# LOW POLY DIRECTOR v0.2.2
+# LOW POLY DIRECTOR v0.2.3
 
-- Botão **Exportar MP4** junto aos controles de reprodução.
-- Indicação de geração, revisão exportada e local do arquivo, com a cena disponível durante a captura.
-- Botão **Baixar MP4** nos aplicativos que oferecem downloads pelo protocolo MCP Apps.
-- Recurso de vídeo por projeto, cena e revisão para entregar somente o MP4 já exportado.
-- Fundo escuro próprio do painel, preservando a leitura mesmo quando o aplicativo usa fundo transparente e tema claro.
+- Escolha da pasta no menu do nome do projeto, antes da primeira cena.
+- Navegação por pastas e locais disponíveis, com prévia do caminho completo antes de começar.
+- Localização persistente por projeto, compartilhada entre conexões do MCP.
+- Cenas, referências e exportações seguem a pasta escolhida; projetos existentes conservam seus arquivos no local atual.
+- Pasta adicional do host disponível no Docker por LOW_POLY_PROJECTS_DIR.
+- Escolha explícita de pasta preservada ao editar o nome de um projeto novo.
 
-A exportação continua usando a câmera ativa, a resolução e a duração da revisão escolhida. O arquivo é MP4 H.264 sem áudio.
+A versão mantém o botão Exportar MP4, os downloads compatíveis e o fundo escuro do painel.

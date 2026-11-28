@@ -30,6 +30,7 @@ from paths import ScreenFrame, Stroke, draw_ground_path
 from references import ReferenceKind, list_references, read_reference, save_reference
 from scene_spec import Kind, Lighting, ObjectChanges, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
+from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -75,6 +76,9 @@ mcp = MCPServer(
         "material de observação. Use get_low_poly_reference para ler um rascunho. Se a fala corrige "
         "uma cena, informe a cena e a revisão em uso. O plano aceita um brief inteiro ou guia por etapas. "
         "Preencha você os campos que a conversa permite inferir. Responda a discussões e propostas no chat. "
+        "Antes da primeira cena ou referência de um projeto novo, permita escolher o nome e a pasta no painel. "
+        "Consulte get_low_poly_project_location para saber o local e use configure_low_poly_project "
+        "com a pasta escolhida pela pessoa, sem inventar outro local; projetos que já têm arquivos conservam sua pasta. "
         "Abra o painel com open_low_poly_director quando solicitado ou ao compor. Na criação ou revisão "
         "autorizada, publique uma primeira composição assim que houver assunto e disposição. "
         "Use a mesma scene_id para refinar a cena ao vivo conforme o usuário orienta. No palco vazio já aberto, "
@@ -184,16 +188,32 @@ def como_usar_low_poly_director() -> str:
 
 
 def workspace_path(*parts: str) -> Path:
-    path = workspace().joinpath(*parts)
+    path = project_root(workspace(), parts[0]).joinpath(*parts[1:]) if parts else workspace()
     if path != path.resolve():
         raise ValueError("O caminho do projeto contém um vínculo simbólico.")
     return path
 
 
 def artifact(path: Path) -> dict[str, str]:
-    relative = path.relative_to(workspace())
-    public = Path(os.environ.get("LOW_POLY_PUBLIC_WORKSPACE") or workspace())
-    return {"path": str(public / relative), "relative_path": relative.as_posix()}
+    return project_artifact(workspace(), path)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_project_location(project: Slug = "default") -> dict[str, object]:
+    """Consulta onde o projeto está salvo, sem criar pastas nem alterar cenas."""
+    return project_location(workspace(), project)
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def list_low_poly_folders(folder: str | None = None) -> dict[str, object]:
+    """Navega somente por pastas disponíveis para escolher onde começar um projeto."""
+    return list_folders(workspace(), folder)
+
+
+@mcp.tool()
+def configure_low_poly_project(project: Slug, parent_folder: str) -> dict[str, object]:
+    """Escolhe onde criar a pasta do projeto antes da primeira cena. Não move projetos com arquivos."""
+    return configure_project(workspace(), project, parent_folder)
 
 
 def read_json(path: Path) -> dict:
@@ -258,8 +278,9 @@ def build_revision(
 ) -> dict:
     record = direction.for_publication("revise" if parent else "create") if direction else None
     revision = uuid4().hex[:12]
-    path = workspace_path(project, scene_id, "revisions", revision)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    with project_lock(workspace()):
+        path = workspace_path(project, scene_id, "revisions", revision)
+        path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".building-", dir=path.parent) as staging:
         stage = Path(staging)
         write_json(stage / "scene.json", spec.model_dump(mode="json"))
@@ -315,7 +336,7 @@ def plan_low_poly_direction(
     """
     if base_revision and not scene_id:
         raise ValueError("Informe scene_id para usar uma revisão específica.")
-    context = {"project": project}
+    context = {"project": project, "project_location": project_location(workspace(), project)}
     if scene_id:
         path = revision_path(project, scene_id, base_revision) if base_revision else latest_revision(project, scene_id)
         if path is None:
@@ -592,6 +613,7 @@ def director_state(project: str, scene_id: str | None, after_revision: str | Non
     path = latest_revision(project, scene_id)
     state = {
         "project": project,
+        "project_location": project_location(workspace(), project),
         "scene_id": path.parent.parent.name if path else None,
         "revision": path.name if path else None,
         "references": scene_references(project, path.parent.parent.name if path else scene_id),
@@ -630,7 +652,8 @@ def attach_low_poly_reference(name: str, mime_type: str, data_base64: str, proje
                               kind: ReferenceKind = "environment", notes: Annotated[str, Field(max_length=500)] = "",
                               scene_id: Slug | None = None) -> dict:
     """Guarda uma referência de ambiente ou um esboço de trajetória com a legenda do diretor."""
-    return save_reference(workspace_path(project, "references"), name, mime_type, data_base64, kind, notes, scene_id)
+    with project_lock(workspace()):
+        return save_reference(workspace_path(project, "references"), name, mime_type, data_base64, kind, notes, scene_id)
 
 
 @mcp.tool(structured_output=False)
