@@ -1,0 +1,90 @@
+# Instalar e começar
+
+O LOW POLY DIRECTOR usa um modelo de IA conectado por MCP para criar cenas 3D, acompanhar a direção no painel e exportar referências para IAs de vídeo. O Docker reúne Python, Node.js, Chromium e FFmpeg.
+
+## Instalação com Docker
+
+Instale o [Docker](https://docs.docker.com/get-started/get-docker/) e o [Git](https://git-scm.com/downloads). Abra um terminal e execute.
+
+```sh
+git clone https://github.com/capitoliomcps/mcp.low-poly.git
+cd mcp.low-poly
+cp .env.example .env
+mkdir -p output
+docker compose --env-file .env build low-poly
+```
+
+Se já existir um `.env`, mantenha seus valores. Para usar a configuração compartilhada da pasta MCPS, substitua `--env-file .env` por `--env-file ../.env`.
+
+No `.env`, informe `LOW_POLY_OUTPUT_DIR` com o caminho absoluto da pasta que receberá as cenas. No Linux, informe também `LOW_POLY_UID` e `LOW_POLY_GID` com os resultados de `id -u` e `id -g`. Esses valores permitem gravar os arquivos com as permissões do seu usuário.
+
+A instalação baixa as dependências. Depois de construir a imagem, o serviço de cenas pode funcionar localmente sem rede.
+
+## Conectar ao cliente de IA
+
+Abra [mcp.docker.example.json](mcp.docker.example.json), substitua `/CAMINHO/ABSOLUTO/LOW-POLY` pelo caminho da pasta clonada e adicione a configuração ao cliente que oferece suporte a servidores MCP por stdio. No Windows, use o caminho absoluto aceito pelo Docker e barras escapadas no JSON.
+
+No Codex, também pode cadastrar pelo terminal.
+
+```sh
+codex mcp add low-poly-director -- docker compose --project-directory '/CAMINHO/ABSOLUTO/mcp.low-poly' --env-file '/CAMINHO/ABSOLUTO/mcp.low-poly/.env' run --rm --no-deps -T low-poly
+```
+
+No Claude Desktop, adicione a entrada do JSON pelo mecanismo de configuração MCP da instalação. No Claude Code, use o cadastro de servidores MCP do cliente. O painel visual depende do suporte do cliente a MCP Apps. A direção por ferramentas, os arquivos HTML e as exportações também podem ser usados em clientes por stdio.
+
+Depois de cadastrar, abra uma conversa e peça.
+
+> Confira a instalação do LOW POLY DIRECTOR e me mostre como começar.
+
+O agente consulta `get_low_poly_status` e `get_low_poly_help`. O diagnóstico verifica os componentes locais e apresenta os passos para corrigir uma dependência ausente.
+
+## Primeiro trabalho
+
+> Abra o LOW POLY DIRECTOR no projeto vitrine. Crie uma loja pequena de cerâmica com uma janela lateral e uma bancada curva. Quero acompanhar a composição enquanto oriento.
+
+Envie uma imagem no chat ou em **Referências → Ambiente** e diga qual aspecto deve orientar o cenário. Continue corrigindo a cena com frases como “afaste a bancada da parede” ou “deixe a luz mais rasante”.
+
+Para dirigir o movimento, abra **Trajetória** no monitor e escolha a câmera ou personagem. Arraste para desenhar sobre a vista de cima e clique em **Aplicar percurso**. Reproduza o plano para conferir. O desenho controla o deslocamento no chão. Ajustes de altura e de olhar podem ser pedidos pelo chat.
+
+Também pode anexar um esboço em **Referências → Trajetória**, com uma legenda explicando as setas e as câmeras. Peça ajuda sobre trajetórias, câmeras ou exportação quando precisar.
+
+> Exporte cinco segundos em 1280 por 720 para usar como referência de movimento.
+
+## Resolver problemas
+
+| Situação | Como conferir |
+| --- | --- |
+| O Docker não responde | Abra o Docker Desktop ou inicie o serviço Docker instalado. Execute novamente o diagnóstico. |
+| O servidor não aparece no cliente | Confira o caminho absoluto da pasta, o nome do serviço `low-poly` e a configuração de stdio. |
+| O painel não aparece | Confira o suporte a MCP Apps no cliente. Peça o arquivo HTML da revisão para abrir a cena no navegador. |
+| A pasta de saída não recebe arquivos | Confira `LOW_POLY_OUTPUT_DIR` e as permissões. No Linux, confira UID e GID. |
+| Uma edição informa conflito | Atualize a cena no painel, confira o percurso e aplique a edição sobre a revisão atual. |
+| A exportação excede o tempo | Confira a duração e a resolução. Ajuste `LOW_POLY_RENDER_TIMEOUT_SECONDS` no `.env` para um limite adequado. |
+
+## Desenvolvimento local
+
+Em macOS ou Linux, use Python 3.11+, Node.js 22+ e FFmpeg com libx264.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+npm ci
+npx playwright install chromium
+.venv/bin/python server.py
+```
+
+Para validar, ative o ambiente Python e execute `npm run validate`. O comando confere os arquivos JavaScript, empacota o painel e roda os testes, inclusive chamadas MCP por stdio.
+
+## Publicar uma atualização
+
+A publicação usa o serviço opcional `github`, que recebe a credencial do `.env` apenas ao executar. Preencha `GITHUB_TOKEN` com um [token de acesso do GitHub](https://github.com/settings/personal-access-tokens) autorizado para o repositório e com permissão **Contents → Read and write**. Configure `LOW_POLY_GITHUB_REPOSITORY` quando o destino for outro. A documentação de [permissões de tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens) descreve os acessos de cada operação.
+
+Depois de revisar os arquivos, criar o commit e a tag, publique a branch e a tag com o mesmo nome da versão.
+
+```sh
+docker compose --env-file ../.env --profile tools build github
+docker compose --env-file ../.env --profile tools run --rm -T github status
+docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.2.0
+```
+
+Para criar a página da versão, use `github release --tag v0.2.0 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.

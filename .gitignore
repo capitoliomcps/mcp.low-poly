@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
+__pycache__/
+output/
+cookies/
+sessions/
+.DS_Store
+.pytest_cache/
+*.pyc
+CLAUDE-CODEX.md
+PROPOSTA-VISUAL-CLAUDE.md
+revisao/
+.docker-work/

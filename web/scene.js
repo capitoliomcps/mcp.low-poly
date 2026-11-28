@@ -1,0 +1,453 @@
+import * as THREE from 'three';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { buildCinematicCity, buildScaffolding } from './city.js';
+import { buildRider, buildStandingActor } from './rider.js';
+import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
+
+const TO_RADIANS = Math.PI / 180;
+const DEFAULT_PALETTE = {
+  terrain: '#98938a', foliage: '#626c61', accent: '#a75036', water: '#507481',
+};
+
+function vector([x, y, z]) {
+  return new THREE.Vector3(x, z, -y);
+}
+
+function rotateObject(object, { pitch = 0, roll = 0, rotation_z = 0 }) {
+  object.rotation.set(roll * TO_RADIANS, rotation_z * TO_RADIANS, pitch * TO_RADIANS, 'YZX');
+}
+
+function addMeshParts(parent, parts, fallbackColor) {
+  for (const part of parts) {
+    const positions = [];
+    const vertices = part.vertices.map(([x, y, z]) => [x, z, -y]);
+    for (const face of part.faces) {
+      for (let index = 1; index + 1 < face.length; index += 1) {
+        positions.push(...vertices[face[0]], ...vertices[face[index]], ...vertices[face[index + 1]]);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshStandardMaterial({
+      color: part.color ?? fallbackColor,
+      roughness: part.roughness ?? 0.78,
+      metalness: part.metalness ?? 0,
+      emissive: part.emissive ?? '#000000',
+      emissiveIntensity: part.emissive_strength ?? 0,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+  }
+}
+
+function randomFor(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+function makeKit(palette) {
+  const materials = new Map();
+  const geometries = new Map();
+
+  function add(parent, key, makeGeometry, color, location, castShadow = true) {
+    if (!materials.has(color)) {
+      materials.set(color, new THREE.MeshStandardMaterial({ color, flatShading: true }));
+    }
+    if (!geometries.has(key)) geometries.set(key, makeGeometry());
+    const object = new THREE.Mesh(geometries.get(key), materials.get(color));
+    object.position.copy(vector(location));
+    object.castShadow = castShadow;
+    object.receiveShadow = true;
+    parent.add(object);
+    return object;
+  }
+
+  function box(parent, color, location, [x, y, z], castShadow) {
+    const object = add(parent, 'box', () => new THREE.BoxGeometry(), color, location, castShadow);
+    object.scale.set(x, z, y);
+    return object;
+  }
+
+  function taper(parent, color, location, top, bottom, height, sides = 8) {
+    const key = ['taper', top, bottom, height, sides].join('/');
+    return add(parent, key, () => new THREE.CylinderGeometry(top, bottom, height, sides), color, location);
+  }
+
+  function polyhedron(parent, color, location, [x, y, z], detail = 0) {
+    const object = add(parent, 'icosahedron/' + detail, () => new THREE.IcosahedronGeometry(0.5, detail), color, location);
+    object.scale.set(x, z, y);
+    return object;
+  }
+
+  function tree(parent, color) {
+    taper(parent, '#695748', [0, 0, 0.65], 0.11, 0.17, 1.3, 6);
+    taper(parent, color ?? palette.foliage, [0, 0, 1.22], 0.06, 0.65, 1.1, 6);
+    taper(parent, color ?? palette.foliage, [0, 0, 1.82], 0, 0.49, 1.25, 6);
+  }
+
+  function house(parent, color) {
+    box(parent, color ?? '#cbb9a5', [0, 0, 0.69], [1.75, 1.48, 1.38]);
+    add(parent, 'roof', () => {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.99, 0);
+      shape.lineTo(0.99, 0);
+      shape.lineTo(0, 0.74);
+      shape.closePath();
+      return new THREE.ExtrudeGeometry(shape, { depth: 1.66, bevelEnabled: false }).translate(0, 0, -0.83);
+    }, palette.accent, [0, 0, 1.38]);
+    box(parent, '#685f56', [0.23, -0.744, 0.35], [0.36, 0.045, 0.7]);
+    box(parent, '#817d74', [-0.49, -0.75, 0.83], [0.35, 0.045, 0.35]);
+    box(parent, '#9f8d7a', [-0.45, 0.3, 1.91], [0.18, 0.24, 0.55]);
+  }
+
+  const assets = {
+    cube: (parent, color) => box(parent, color ?? palette.terrain, [0, 0, 0.5], [1, 1, 1]),
+    sphere: (parent, color) => polyhedron(parent, color ?? palette.accent, [0, 0, 0.5], [1, 1, 1], 1),
+    cylinder: (parent, color) => taper(parent, color ?? palette.terrain, [0, 0, 0.5], 0.5, 0.5, 1),
+    cone: (parent, color) => taper(parent, color ?? palette.accent, [0, 0, 0.5], 0, 0.5, 1),
+    rock: (parent, color) => polyhedron(parent, color ?? '#8a8174', [0, 0, 0.32], [1.24, 0.87, 0.74]),
+    water: (parent, color) => box(parent, color ?? palette.water, [0, 0, -0.03], [1, 1, 0.06], false),
+    ground: (parent, color) => box(parent, color ?? palette.terrain, [0, 0, -0.08], [1, 1, 0.16], false),
+    pillar: (parent, color) => taper(parent, color ?? palette.terrain, [0, 0, 0.95], 0.29, 0.37, 1.9, 6),
+    tree, house,
+    mesh: (parent, color, entry) => addMeshParts(parent, entry.parts, color ?? palette.terrain),
+    car: (parent, color, entry) => parent.add(buildCar(color ?? (entry.variant === 'taxi' ? undefined : palette.accent), entry.variant)),
+    bus: (parent, color) => parent.add(buildHeavyVehicle('bus', color)),
+    truck: (parent, color, entry) => parent.add(buildHeavyVehicle('truck', color, entry.variant)),
+    scaffolding: (parent, color) => parent.add(buildScaffolding(color)),
+    actor: (parent, color, entry) => parent.add(buildStandingActor(entry.actor?.model ?? 'male', entry.actor?.color ?? color ?? undefined)),
+    motorcycle: (parent, color, entry) => {
+      parent.add(buildMotorcycle(color, entry.variant));
+      if (entry.rider) parent.add(buildRider(entry.rider.model ?? 'male', MOTORCYCLE_MOUNTS, entry.rider.color ?? undefined));
+    },
+  };
+
+  function place(parent, entry) {
+    const { kind, id, location = [0, 0, 0], scale = [1, 1, 1], color } = entry;
+    const asset = Object.hasOwn(assets, kind) ? assets[kind] : undefined;
+    if (!asset) throw new Error('Unknown low-poly asset: ' + kind);
+    const group = new THREE.Group();
+    const [x, y, z] = scale;
+    group.name = id ?? kind;
+    group.position.copy(vector(location));
+    rotateObject(group, entry);
+    group.scale.set(x, z, y);
+    asset(group, color, entry);
+    parent.add(group);
+    return group;
+  }
+
+  return { box, place, taper };
+}
+
+function coastalVillage(scene, kit, palette, random) {
+  const { box, place, taper } = kit;
+  box(scene, palette.water, [0, 0, -0.39], [95, 95, 0.3], false);
+  const shore = taper(scene, '#b5a28b', [0, 0, -0.43], 1, 0.86, 0.9, 11);
+  shore.scale.set(7.5, 1, 5.2);
+  const grass = taper(scene, palette.terrain, [0, 0, -0.019], 1, 1, 0.12, 11);
+  grass.scale.set(6.7, 1, 4.25);
+  for (let i = 0; i < 13; i += 1) {
+    const angle = 2 * Math.PI * i / 13;
+    const radius = 0.79 + 0.16 * random();
+    place(scene, {
+      kind: 'rock', location: [6.9 * radius * Math.cos(angle), 4.65 * radius * Math.sin(angle), -0.09],
+      scale: [0.45 + random(), 0.6, 0.35 + random() * 0.8], rotation_z: 360 * random(),
+    });
+  }
+  for (const [x, y, rotation_z] of [[-2.9, 0.8, -16], [-0.4, 1.64, 14], [2.1, 0.76, 5], [0.7, -1.36, -13]]) {
+    place(scene, { kind: 'house', location: [x, y, 0.05], rotation_z });
+  }
+  for (const [x, y] of [[-4.4, 0.9], [-3.8, -2.2], [2.7, 2.35], [3.6, 1.65], [3.7, -1.8], [-1.8, 2.66]]) {
+    const size = 0.65 + random() * 0.5;
+    place(scene, { kind: 'tree', location: [x, y, 0.05], scale: [size, size, size], rotation_z: random() * 60 });
+  }
+  box(scene, '#827466', [4.27, -2.96, -0.06], [1.15, 3.35, 0.22]);
+  for (const x of [3.8, 4.72]) {
+    for (const y of [-2.05, -3.27, -4.51]) {
+      taper(scene, '#73695e', [x, y, -0.13], 0.094, 0.106, 0.72, 5);
+    }
+  }
+}
+
+function lightScene(scene, lighting) {
+  const styles = {
+    clay: { sky: '#b7b5ac', ambient: 1.74, color: '#fff0d7', sun: 2.15, position: [8, -13, 17], fog: 0.01 },
+    golden_hour: { sky: '#bfaa9e', ambient: 1.35, color: '#ffd0a0', sun: 2.7, position: [13, -16, 7], fog: 0.013 },
+    overcast: { sky: '#abb2b9', ambient: 2.35, color: '#e0ecf7', sun: 0.85, position: [7, -11, 20], fog: 0.014 },
+    cinematic: {
+      sky: '#afb5ba', ground: '#85838a', ambient: 2.25, color: '#fff8ed', sun: 2.95,
+      position: [6, -11, 16], fog: 0.0105, rim: '#d5e1ed',
+    },
+  };
+  const style = styles[lighting] ?? styles.clay;
+  scene.background = new THREE.Color(style.sky);
+  scene.fog = new THREE.FogExp2(style.sky, style.fog);
+  scene.add(new THREE.HemisphereLight(style.sky, style.ground ?? '#76685a', style.ambient));
+  const sunlight = new THREE.DirectionalLight(style.color, style.sun);
+  sunlight.position.copy(vector(style.position));
+  sunlight.castShadow = true;
+  sunlight.shadow.mapSize.set(2048, 2048);
+  Object.assign(sunlight.shadow.camera, {
+    left: -20, right: 20, bottom: -20, top: 20, near: 0.3, far: 65,
+  });
+  sunlight.shadow.bias = -0.00016;
+  sunlight.shadow.normalBias = 0.045;
+  sunlight.shadow.radius = 3;
+  scene.add(sunlight, sunlight.target);
+  if (style.rim) {
+    const rim = new THREE.DirectionalLight(style.rim, 0.65);
+    rim.position.copy(vector([-3, 7, 5]));
+    scene.add(rim);
+  }
+  return { sunlight, offset: vector(style.position) };
+}
+
+function prepareTrack(initial, keyframes = []) {
+  const byFrame = new Map([[1, initial]]);
+  for (const entry of keyframes) {
+    const changes = Object.fromEntries(Object.entries(entry).filter(([, value]) => value != null));
+    byFrame.set(entry.frame, { ...byFrame.get(entry.frame), ...changes });
+  }
+  let current = initial;
+  return [...byFrame.keys()].sort((a, b) => a - b).map((frame) => {
+    current = { ...current, ...byFrame.get(frame), frame };
+    return current;
+  });
+}
+
+function smoothValue(track, low, high, read, amount) {
+  const previous = track[low];
+  const next = track[high];
+  const start = read(previous);
+  const end = read(next);
+  const duration = next.frame - previous.frame;
+  const slope = (end - start) / duration;
+  function tangent(neighborSlope) {
+    return slope * neighborSlope > 0 ? 2 * slope * neighborSlope / (slope + neighborSlope) : 0;
+  }
+  const before = track[low - 1];
+  const after = track[high + 1];
+  const left = before ? tangent((start - read(before)) / (previous.frame - before.frame)) : slope;
+  const right = after ? tangent((read(after) - end) / (after.frame - next.frame)) : slope;
+  const t2 = amount * amount;
+  const t3 = t2 * amount;
+  return (2 * t3 - 3 * t2 + 1) * start + (t3 - 2 * t2 + amount) * left * duration
+    + (-2 * t3 + 3 * t2) * end + (t3 - t2) * right * duration;
+}
+
+function frameAt(track, frame, interpolateSmoothly = false) {
+  let low = 0;
+  let high = track.length - 1;
+  if (frame <= track[low].frame) return track[low];
+  if (frame >= track[high].frame) return track[high];
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (track[middle].frame > frame) high = middle;
+    else low = middle;
+  }
+  const previous = track[low];
+  const next = track[high];
+  const amount = (frame - previous.frame) / (next.frame - previous.frame);
+  const result = {};
+  for (const [key, start] of Object.entries(previous)) {
+    const interpolate = (read) => interpolateSmoothly
+      ? smoothValue(track, low, high, read, amount)
+      : THREE.MathUtils.lerp(read(previous), read(next), amount);
+    result[key] = Array.isArray(start) ? start.map((_, index) => interpolate((pose) => pose[key][index]))
+      : interpolate((pose) => pose[key]);
+  }
+  return result;
+}
+
+function defaultCamera(preset, objects) {
+  if (preset === 'urban_street') {
+    const subject = objects[0]?.position ?? new THREE.Vector3();
+    return {
+      location: [subject.x - 7, THREE.MathUtils.clamp(-subject.z + 2.3, -3.8, 3.8), 3.15],
+      target: [subject.x + 0.9, -subject.z, subject.y + 0.82],
+      lens: 31,
+    };
+  }
+  if (preset === 'coastal_village') {
+    return { location: [14, -17, 13], target: [0, 0, 0.6], lens: 39 };
+  }
+  const bounds = new THREE.Box3();
+  for (const object of objects) bounds.expandByObject(object);
+  const center = bounds.isEmpty() ? new THREE.Vector3(0, 0.6, 0) : bounds.getCenter(new THREE.Vector3());
+  const size = Math.max(2.5, bounds.getSize(new THREE.Vector3()).length());
+  return {
+    location: [center.x + size, -center.z - size * 1.45, center.y + size * 0.93],
+    target: [center.x, -center.z, center.y],
+    lens: 36,
+  };
+}
+
+export function buildScene(spec) {
+  const scene = new THREE.Scene();
+  const palette = { ...DEFAULT_PALETTE };
+  for (const key of Object.keys(palette)) {
+    palette[key] = spec.palette?.[key] ?? palette[key];
+  }
+  const random = randomFor(spec.seed ?? 0);
+  const kit = makeKit(palette);
+  const { sunlight, offset } = lightScene(scene, spec.lighting);
+  if (spec.preset === 'urban_street') {
+    buildCinematicCity(scene, palette, spec.seed ?? 0);
+  } else if (spec.preset === 'coastal_village') {
+    coastalVillage(scene, kit, palette, random);
+  } else {
+    kit.box(scene, palette.terrain, [0, 0, -0.11], [130, 130, 0.2], false);
+  }
+
+  const objects = [];
+  const animated = [];
+  for (const entry of spec.objects ?? []) {
+    const object = kit.place(scene, entry);
+    objects.push(object);
+    const pathKey = entry.id === 'camera' ? 'object:camera' : entry.id;
+    let groundTrack = Object.hasOwn(spec.ground_paths ?? {}, pathKey) ? spec.ground_paths[pathKey].keyframes : undefined;
+    if (entry.keyframes?.length || groundTrack) {
+      const track = prepareTrack({
+        location: entry.location ?? [0, 0, 0],
+        rotation_z: entry.rotation_z ?? 0,
+        pitch: entry.pitch ?? 0,
+        roll: entry.roll ?? 0,
+      }, entry.keyframes);
+      const smooth = entry.interpolation === 'smooth';
+      const axles = object.children.flatMap((child) => child.userData.axles ?? []);
+      if (axles.length && groundTrack) {
+        let travelled = 0;
+        groundTrack = groundTrack.map((point, index, path) => {
+          const previous = path[index - 1];
+          if (previous) {
+            const heading = frameAt(track, (previous.frame + point.frame) / 2, smooth).rotation_z * TO_RADIANS;
+            travelled += (point.position[0] - previous.position[0]) * Math.cos(heading)
+              + (point.position[1] - previous.position[1]) * Math.sin(heading);
+          }
+          return { ...point, travelled };
+        });
+      } else if (axles.length) {
+        let travelled = 0;
+        track.forEach((pose, index) => {
+          const previous = track[index - 1];
+          if (previous) {
+            const dx = pose.location[0] - previous.location[0];
+            const dy = pose.location[1] - previous.location[1];
+            const heading = (pose.rotation_z + previous.rotation_z) * TO_RADIANS / 2;
+            travelled += dx * Math.cos(heading) + dy * Math.sin(heading);
+          }
+          pose.travelled = travelled;
+        });
+      }
+      animated.push({ object, track, axles, smooth, groundTrack });
+    }
+  }
+  const [width, height] = [spec.width ?? 1280, spec.height ?? 720];
+  const camera = new THREE.PerspectiveCamera(45, width / height, 0.06, 210);
+  const selectedCamera = spec.cameras?.find((item) => item.id === spec.active_camera) ?? spec.camera;
+  const { keyframes, interpolation, id: cameraId, name: cameraName, ...cameraBase } = selectedCamera ?? {};
+  const track = prepareTrack({
+    ...defaultCamera(spec.preset, objects), roll: 0, focus_distance: 0, depth_of_field: 0, ...cameraBase,
+  }, keyframes);
+  const orbit = keyframes?.length ? 0 : (spec.animation?.camera_orbit ?? 0) * TO_RADIANS;
+  const frames = spec.animation?.frames ?? 1;
+  const fps = spec.animation?.fps ?? 24;
+  const speedWindows = spec.animation?.speed_windows ?? [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const cameraRoute = spec.ground_paths?.[spec.active_camera ? 'camera:' + spec.active_camera : 'camera']?.keyframes;
+
+  function draw(frame) {
+    const screenTime = (frame - 1) / fps;
+    let sourceFrame = frame;
+    for (const { start, end, rate } of speedWindows) {
+      sourceFrame += fps * Math.max(0, Math.min(screenTime, end) - start) * (rate - 1);
+    }
+    for (const { object, track, axles, smooth, groundTrack } of animated) {
+      const pose = frameAt(track, sourceFrame, smooth);
+      object.position.copy(vector(pose.location));
+      const ground = groundTrack ? frameAt(groundTrack, sourceFrame) : null;
+      if (ground) {
+        object.position.x = ground.position[0];
+        object.position.z = -ground.position[1];
+      }
+      rotateObject(object, pose);
+      for (const axle of axles) axle.group.rotation.z = -(ground?.travelled ?? pose.travelled) / (axle.radius * object.scale.x);
+    }
+    const shot = frameAt(track, sourceFrame, interpolation === 'smooth');
+    const target = vector(shot.target);
+    const cameraPosition = vector(shot.location);
+    if (orbit && frames > 1) {
+      const progress = THREE.MathUtils.clamp((sourceFrame - 1) / (frames - 1), 0, 1);
+      cameraPosition.sub(target).applyAxisAngle(up, progress * orbit).add(target);
+    }
+    if (cameraRoute) {
+      const { position } = frameAt(cameraRoute, sourceFrame);
+      target.x += position[0] - cameraPosition.x;
+      target.z += -position[1] - cameraPosition.z;
+      cameraPosition.x = position[0];
+      cameraPosition.z = -position[1];
+    }
+    camera.position.copy(cameraPosition);
+    camera.lookAt(target);
+    camera.rotateZ(shot.roll * TO_RADIANS);
+    if (camera.getFocalLength() !== shot.lens) camera.setFocalLength(shot.lens);
+    sunlight.target.position.copy(target);
+    sunlight.position.copy(target).add(offset);
+    return { focus: shot.focus_distance || cameraPosition.distanceTo(target), blur: shot.depth_of_field };
+  }
+  draw(1);
+  return { scene, camera, draw, width, height };
+}
+
+export function createScene(canvas, spec) {
+  const view = buildScene(spec);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(view.width, view.height, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.03;
+
+  let composer;
+  let bokeh;
+  let output;
+
+  function draw(frame) {
+    const { focus, blur } = view.draw(frame);
+    if (!(blur > 0)) {
+      renderer.render(view.scene, view.camera);
+      return;
+    }
+    if (!composer) {
+      composer = new EffectComposer(renderer);
+      bokeh = new BokehPass(view.scene, view.camera, {});
+      output = new OutputPass();
+      composer.addPass(new RenderPass(view.scene, view.camera));
+      composer.addPass(bokeh);
+      composer.addPass(output);
+    }
+    bokeh.uniforms.focus.value = focus;
+    bokeh.uniforms.aperture.value = 0.013 * blur;
+    bokeh.uniforms.maxblur.value = 0.028 * blur;
+    composer.render(0);
+  }
+  draw(1);
+  function dispose() {
+    bokeh?.dispose();
+    output?.dispose();
+    composer?.dispose();
+    renderer.dispose();
+  }
+  return { ...view, renderer, draw, dispose };
+}

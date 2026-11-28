@@ -1,0 +1,81 @@
+"""Creative direction shared by MCP clients, independent of model or provider."""
+
+from copy import deepcopy
+
+
+_STEPS = {
+    "intent": {
+        "title": "Ler o pedido em contexto",
+        "goal": "Diga, em uma frase, o que a pessoa quer agora e o que o público deve perceber.",
+        "actions": [
+            "Leia a conversa no idioma em que foi escrita. Distinga uma ideia em discussão, uma pergunta, uma autorização para criar e uma correção.",
+            "Identifique o alvo da fala. Um pedido para mudar o funcionamento do diretor cabe ao agente que trabalha na ferramenta. Em pedidos compostos, escolha a ação de agora e registre as próximas entregas e condições, como “quando eu aprovar”.",
+            "Guarde as exigências com as palavras de quem pediu, incluindo negações, quantidades, ordem dos acontecimentos e o alcance de termos como “só”. Resolva expressões como “ela” ou “igual ao anterior” pela conversa e pela revisão em uso.",
+            "Separe o que foi pedido, o que você propõe e o que falta saber. A correção mais recente vale para o ponto corrigido. Use anexos como evidência visual e atribua cada exigência ao pedido de quem dirige.",
+            "Use a descrição do cenário e as imagens no papel indicado pelo usuário. Uma foto pode orientar escala, materiais ou luz. Uma referência de trajetória indica movimento: acompanhe origem, direção e chegada do traço. Setas ambíguas não determinam quantas câmeras existem.",
+            "Se duas leituras plausíveis mudam o assunto, a ação ou a entrega, faça uma pergunta curta. Para uma escolha reversível delegada, decida e explique o efeito visível.",
+        ],
+        "check": "É possível apontar na conversa a origem de cada exigência? O próximo ato respeita o pedido de apenas conversar, quando houver?",
+        "example": "“Quero ver a peça ceder. Ainda estamos pensando.” A entrega agora é uma proposta de como mostrar a deformação. A composição pode esperar.",
+    },
+    "staging": {
+        "title": "Traduzir a intenção em ação e espaço",
+        "goal": "Escreva o que se vê e a relação espacial ou temporal que dá sentido ao plano.",
+        "actions": [
+            "Identifique o foco. Pode ser um ser vivo, produto, lugar, fenômeno ou relação abstrata. Localize o ponto de vista e escolha uma pista de tamanho, distância ou direção quando isso ajudar a leitura.",
+            "Quando o pedido for criar, publique no visor a primeira composição reconhecível assim que souber o que aparece e onde. Se a cena já estiver aberta, revise-a. Trabalhe com IDs estáveis para que a próxima orientação aja sobre os mesmos elementos.",
+            "Se o pedido mencionar um percurso desenhado, consulte get_low_poly_trajectory na revisão em uso. Identifique se o traço pertence à câmera, ao personagem ou a outro objeto. Para usar uma imagem de referência do painel, leia-a com get_low_poly_reference.",
+            "Para uma ação, descreva o estado inicial, a mudança visível e o resultado. Para um quadro estático, diga onde o olhar chega primeiro e o que ele descobre em seguida.",
+            "Para uma emoção ou metáfora, proponha uma relação filmável entre elementos da própria ideia. Use o cenário, o vazio e as oclusões com um propósito legível.",
+            "Quando a linguagem for aberta, imagine duas soluções visuais e escolha a que comunica a intenção com os elementos do projeto. Se a pessoa pedir alternativas, apresente as que produzirem leituras realmente diferentes.",
+        ],
+        "check": "Alguém conseguiria esboçar o plano e reconhecer a ação ou a relação espacial apenas pela descrição?",
+        "example": "“Duas formas quase se encontram.” As pontas convergem e param a uma fresta de distância. O enquadramento mantém essa fresta visível.",
+    },
+    "craft": {
+        "title": "Dar forma ao que distingue a cena",
+        "goal": "Ligue uma escolha concreta de geometria, luz, câmera ou ritmo à impressão pedida.",
+        "actions": [
+            "Escolha o traço que identifica o assunto de perfil ou à distância. Modele as quebras de plano onde descrevem anatomia, construção, desgaste ou gesto. Use malha própria para formas específicas.",
+            "Posicione luz e câmera para revelar esse traço. Escolha onde concentrar detalhe e contraste e quais áreas podem descansar. Mova a câmera quando o deslocamento revelar algo para o público.",
+            "Ao passar à cena 3D, traduza essas escolhas para os recursos disponíveis. Reutilize o Body-kun para figuras humanas. Preserve a anatomia de outros seres. Use escala, orientação e tempo coerentes com o efeito escolhido.",
+        ],
+        "check": "Qual detalhe reconhecível se perderia se o assunto virasse uma forma básica? A lente, a luz ou o ritmo ajudam a enxergá-lo?",
+        "example": "“A louça da minha avó parece frágil.” Uma borda fina e irregular recorta a luz sobre o fundo escuro. A alça fica de perfil para deixar o vão visível.",
+    },
+    "review": {
+        "title": "Conferir a leitura e a continuidade",
+        "goal": "Transforme a intenção em algo que possa ser conferido na imagem.",
+        "actions": [
+            "Para cada exigência visual, diga onde ou quando ela aparece. Num clipe, confira o começo, o instante decisivo e o fim. Num quadro fixo, confira hierarquia, escala e silhueta.",
+            "Em uma revisão, identifique o alvo e os elementos já aprovados, inclusive IDs, posições, direção de tela e tempo. Aplique a menor mudança que produza o novo efeito.",
+            "Preserve os trajetos desenhados no visor durante ajustes de cenário, forma e luz. Quando a orientação pedir um novo percurso, aplique os pontos de chão ao alvo indicado com apply_low_poly_path e confira a revisão resultante.",
+            "Use o plano para indicar o que será conferido. Depois da geração, registre o que você de fato inspecionou. Se houver um desvio, corrija a decisão que o causou.",
+        ],
+        "check": "Quais sinais visíveis confirmam o pedido? O que precisa permanecer reconhecível de uma revisão para a seguinte?",
+        "example": "“Só aproxime a câmera quando ela pousar.” Identifique quem pousa e o instante do contato. Confira o quadro anterior e o seguinte, preservando a trajetória e a duração.",
+    },
+}
+
+STEP_NAMES = tuple(_STEPS)
+
+
+def direction_step(name: str) -> dict:
+    """Return one independent step for clients working with short contexts."""
+    if name not in _STEPS:
+        raise ValueError(f"Etapa desconhecida. Escolha uma destas opções: {', '.join(STEP_NAMES)}.")
+    return {"id": name, **deepcopy(_STEPS[name])}
+
+
+def direction_guide() -> dict:
+    """Return the complete method in reading order."""
+    return {
+        "use": (
+            "Aplique cada etapa à fala atual e aos fatos disponíveis. Os exemplos ilustram "
+            "o raciocínio. Escolha formas, cores e enquadramento próprios para o projeto. "
+            "Use os passos durante a direção. No chat, comunique a decisão que precisa "
+            "ser entendida ou discutida, no idioma usado por quem dirige."
+        ),
+        "step_order": list(STEP_NAMES),
+        "steps": [direction_step(name) for name in STEP_NAMES],
+    }

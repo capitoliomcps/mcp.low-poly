@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Low Poly Director</title>
+  <style><!-- DIRECTOR_CSS --></style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="mast-inner">
+      <h1><span class="poly-mark" aria-hidden="true"><i></i><i></i><i></i></span>Low Poly <span class="wordmark-tail">Director</span></h1>
+      <span id="connection" class="connection" role="status">Conectando</span>
+    </div>
+  </header>
+  <main>
+    <div class="scene-heading">
+      <div class="scene-ident">
+        <button id="project" class="project" type="button" aria-label="Alterar projeto" aria-expanded="false" aria-controls="project-form" hidden>
+          <span class="icon folder" aria-hidden="true"></span><span id="project-name">Projeto</span><span class="chevron" aria-hidden="true"></span>
+        </button>
+        <h2 id="scene-label">Prévia da cena</h2>
+      </div>
+      <output id="revision" class="revision" hidden></output>
+    </div>
+    <form id="project-form" class="project-form" hidden>
+      <label for="project-id">Projeto</label>
+      <input id="project-id" required maxlength="48" pattern="[a-z0-9][a-z0-9_\-]{0,47}" autocapitalize="off" spellcheck="false" title="Letras minúsculas, números, hífen e sublinhado.">
+      <button type="submit">Abrir</button>
+    </form>
+
+    <div class="workspace">
+      <section id="preview" class="preview" aria-label="Monitor de cena" tabindex="0">
+        <header class="monitor-bar">
+          <h3><span class="icon monitor-icon" aria-hidden="true"></span>Monitor de cena</h3>
+          <div class="monitor-tools">
+            <button id="path-toggle" class="tool" type="button" aria-expanded="false" aria-controls="path-controls" title="Desenhar trajetória em planta" disabled>Trajetória</button>
+            <button id="guide-toggle" class="tool" type="button" aria-pressed="true" title="Alternar guias de composição">
+              <span class="icon grid-icon" aria-hidden="true"></span><span>Guias</span>
+            </button>
+            <button id="display-mode" class="tool icon-only" type="button" aria-pressed="false" aria-label="Ampliar monitor" title="Ampliar monitor">
+              <span class="icon corners" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+        <div id="stage" class="stage" data-empty="true" data-guides="true">
+          <div id="empty-stage" class="empty-stage"></div>
+          <div id="monitor-guides" class="monitor-guides" aria-hidden="true">
+            <canvas id="empty-art"></canvas>
+            <div class="thirds"></div><div class="safe-frame"></div>
+          </div>
+          <div id="stage-caption" class="stage-caption">Aguardando uma cena</div>
+          <canvas id="path-canvas" hidden tabindex="0" aria-label="Desenhar trajetória no plano do ambiente"></canvas>
+        </div>
+        <div id="path-controls" class="path-controls" hidden>
+          <label for="path-target">Trajetória de</label><select id="path-target"></select>
+          <p id="path-status" role="status">Desenhe o percurso na planta.</p>
+          <div class="path-actions"><button id="path-reset" type="button">Redesenhar</button><button id="path-cancel" type="button">Cancelar</button><button id="path-apply" type="button" disabled>Aplicar percurso</button></div>
+        </div>
+        <div class="transport" aria-label="Controles da prévia">
+          <div class="transport-top">
+            <div class="playback">
+              <button id="step-back" type="button" aria-label="Quadro anterior" title="Quadro anterior (←)" disabled><i class="step-glyph back" aria-hidden="true"></i></button>
+              <button id="play" type="button" class="play" aria-label="Reproduzir" title="Reproduzir ou pausar (espaço)" disabled></button>
+              <button id="step-next" type="button" aria-label="Próximo quadro" title="Próximo quadro (→)" disabled><i class="step-glyph" aria-hidden="true"></i></button>
+            </div>
+            <output id="timecode" class="timecode" for="scrubber" aria-live="off">00:00.00</output>
+          </div>
+          <div class="timeline">
+            <input id="scrubber" type="range" min="1" max="1" step="1" value="1" aria-label="Quadro" disabled>
+            <div class="timeline-scale" aria-hidden="true"><span>0 s</span><span id="timeline-mid">—</span><span id="timeline-end">—</span></div>
+          </div>
+        </div>
+        <footer class="monitor-foot"><span class="frame-label">Quadro <output id="frame-value" aria-live="off">—</output></span><span id="aspect">—</span></footer>
+        <p id="scene-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <aside class="sidebar" aria-label="Detalhes da cena e referências">
+        <section class="specs" aria-labelledby="specs-label">
+          <h3 id="specs-label">Ficha da cena</h3>
+          <dl class="spec-grid">
+            <div><dt>Resolução</dt><dd id="resolution">—</dd></div>
+            <div><dt>Lente</dt><dd id="shot-lens">—</dd></div>
+            <div><dt>Cadência</dt><dd id="frame-rate">—</dd></div>
+            <div><dt>Duração</dt><dd id="shot-duration">—</dd></div>
+          </dl>
+          <div class="camera-inventory"><span id="camera-count">Câmeras</span><span id="camera-list">—</span></div>
+        </section>
+        <section class="references" aria-labelledby="references-label">
+          <div class="reference-heading">
+            <h3 id="references-label">Referências</h3><span id="reference-count" class="reference-count" hidden></span>
+          </div>
+          <input id="reference-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <div class="reference-options">
+            <label for="reference-kind">Tipo de referência</label>
+            <select id="reference-kind"><option value="environment">Ambiente</option><option value="trajectory">Trajetória</option></select>
+          </div>
+          <div id="trajectory-notes" class="trajectory-notes" hidden>
+            <label for="reference-notes">O que indicam as setas ou câmeras?</label>
+            <input id="reference-notes" type="text" maxlength="500" placeholder="Ex. Câmera B segue a linha azul">
+          </div>
+          <button id="dropzone" class="dropzone" type="button" disabled>
+            <span class="photo-stack" aria-hidden="true"><i></i><b>+</b></span>
+            <span class="dropzone-caption"><strong>Adicionar imagem</strong><small>Arraste ou escolha um arquivo</small><small>PNG, JPG ou WebP · até 5 MB</small></span>
+          </button>
+          <p id="upload-status" class="upload-status" role="status" hidden></p>
+          <ul id="reference-list" class="reference-list" hidden></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script><!-- DIRECTOR_JS --></script>
+</body>
+</html>

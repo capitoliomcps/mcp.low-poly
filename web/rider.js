@@ -1,0 +1,349 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import maleAsset from './assets/body-kun-male.glb';
+import femaleAsset from './assets/body-kun-female.glb';
+
+const assets = { male: maleAsset, female: femaleAsset };
+const templates = new Map();
+const pending = new Map();
+const toRadians = Math.PI / 180;
+const axisX = new THREE.Vector3(1, 0, 0);
+const axisY = new THREE.Vector3(0, 1, 0);
+const axisZ = new THREE.Vector3(0, 0, 1);
+
+export async function preloadRiders(spec) {
+  const models = new Set();
+  for (const object of spec.objects ?? []) {
+    const rider = object.rider;
+    if (rider) models.add(rider.model ?? 'male');
+    if (object.kind === 'actor') models.add(object.actor?.model ?? 'male');
+  }
+  await Promise.all([...models].map((model) => {
+    if (!Object.hasOwn(assets, model)) throw new Error('Unknown Body-kun model: ' + model);
+    if (!pending.has(model)) {
+      const bytes = assets[model];
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const load = new GLTFLoader().parseAsync(buffer, '').then((gltf) => {
+        templates.set(model, gltf.scene);
+      }).catch((error) => {
+        pending.delete(model);
+        throw error;
+      });
+      pending.set(model, load);
+    }
+    return pending.get(model);
+  }));
+}
+
+function matte(color, roughness = 0.85, metalness = 0.05) {
+  return new THREE.MeshStandardMaterial({
+    color, roughness, metalness, flatShading: true,
+  });
+}
+
+function mesh(name, geometry, material) {
+  const object = new THREE.Mesh(geometry, material);
+  object.name = name;
+  object.castShadow = true;
+  object.receiveShadow = true;
+  return object;
+}
+
+function point(values) {
+  return new THREE.Vector3(...values);
+}
+
+function position(object) {
+  return object.getWorldPosition(new THREE.Vector3());
+}
+
+function worldRotation(object) {
+  return object.getWorldQuaternion(new THREE.Quaternion());
+}
+
+function setRotation(object, worldQuaternion) {
+  object.quaternion.copy(worldRotation(object.parent).invert().multiply(worldQuaternion));
+  object.updateWorldMatrix(false, true);
+}
+
+function attach(bone, object, at, orientation) {
+  object.position.copy(bone.worldToLocal(at.clone()));
+  object.quaternion.copy(worldRotation(bone).invert().multiply(orientation));
+  bone.add(object);
+}
+
+function modelInstance(model, color) {
+  const template = templates.get(model);
+  if (!template) throw new Error('Body-kun model not loaded: ' + model);
+  const modelFrame = clone(template);
+  modelFrame.rotation.y = Math.PI / 2;
+  const group = new THREE.Group();
+  group.add(modelFrame);
+  const bones = new Map();
+  const material = matte(color);
+  modelFrame.traverse((object) => {
+    if (object.isBone) bones.set(object.name, object);
+    if (object.isSkinnedMesh) {
+      object.material = material;
+      object.castShadow = true;
+      object.receiveShadow = true;
+      object.frustumCulled = false;
+    }
+  });
+  group.updateMatrixWorld(true);
+  return { group, bones };
+}
+
+function aim(bone, child, target) {
+  const origin = position(bone);
+  const from = position(child).sub(origin).normalize();
+  const to = target.clone().sub(origin).normalize();
+  const delta = new THREE.Quaternion().setFromUnitVectors(from, to);
+  setRotation(bone, delta.multiply(worldRotation(bone)));
+}
+
+function reach(bones, names, target, bendDirection) {
+  const [start, hinge, secondHinge, end] = names.map((name) => bones.get(name));
+  const origin = position(start);
+  const mid = position(hinge);
+  const lower = position(secondHinge);
+  const upperLength = origin.distanceTo(mid);
+  const lowerLength = mid.distanceTo(lower) + lower.distanceTo(position(end));
+  const axis = target.clone().sub(origin).normalize();
+  const distance = THREE.MathUtils.clamp(
+    origin.distanceTo(target), Math.abs(upperLength - lowerLength) + 0.0001,
+    upperLength + lowerLength - 0.0001,
+  );
+  const along = (upperLength ** 2 - lowerLength ** 2 + distance ** 2) / (2 * distance);
+  const height = Math.sqrt(Math.max(0, upperLength ** 2 - along ** 2));
+  const sideways = bendDirection.addScaledVector(axis, -bendDirection.dot(axis)).normalize();
+  const elbow = origin.clone().addScaledVector(axis, along).addScaledVector(sideways, height);
+  const wrist = origin.clone().addScaledVector(axis, distance);
+  aim(start, hinge, elbow);
+  aim(hinge, secondHinge, wrist);
+  aim(secondHinge, end, wrist);
+}
+
+function bend(bone, degrees) {
+  bone.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axisX, degrees * toRadians));
+}
+
+function grip(bones, side, amount = 1) {
+  const sign = side === 'L' ? 1 : -1;
+  for (const digit of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+    const rotations = digit === 'thumb'
+      ? [[0.80727001, sign * 0.66783219, sign * -0.37238332], [0.55944915, 0, 0], [0.47109777, 0, 0]]
+      : [[0.55, 0, 0], [1.08, 0, 0], [0.62, 0, 0]];
+    for (const [index, angles] of rotations.entries()) {
+      const bone = bones.get(digit + '0' + (index + 1) + side);
+      const [x, y, z] = angles.map((angle) => angle * amount);
+      bone.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)));
+    }
+  }
+}
+
+function shell(rows, { sides = 12, arc = Math.PI, center = 0, close = true, profile = () => 0 } = {}) {
+  const positions = [];
+  const indices = [];
+  const columns = close ? sides : sides + 1;
+  for (const [height, front, back, width, shift = 0] of rows) {
+    for (let column = 0; column < columns; column++) {
+      const angle = center - arc + 2 * arc * column / sides;
+      const cosine = Math.cos(angle);
+      positions.push(
+        shift + cosine * (cosine >= 0 ? front : back),
+        height + profile(angle, height),
+        width * Math.sin(angle),
+      );
+    }
+  }
+  for (let row = 0; row < rows.length - 1; row++) {
+    for (let column = 0; column < sides; column++) {
+      const next = (column + 1) % columns;
+      const a = row * columns + column;
+      const d = row * columns + next;
+      indices.push(a, a + columns, d, d, a + columns, d + columns);
+    }
+  }
+  if (close) {
+    const last = (rows.length - 1) * columns;
+    for (let column = 1; column < columns - 1; column++) {
+      indices.push(0, column, column + 1, last, last + column + 1, last + column);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addShell(group, name, rows, material, options) {
+  group.add(mesh(name, shell(rows, options), material));
+}
+
+function helmet(armorColor) {
+  const group = new THREE.Group();
+  group.name = 'Capacete integral';
+  const crown = matte(armorColor.clone().lerp(new THREE.Color('#12161a'), 0.36), 0.66, 0.09);
+  const graphite = matte('#282d33', 0.76);
+  const rubber = matte('#101419');
+  const visor = matte('#1b2632', 0.36, 0.27);
+  const visorTop = matte('#2f4558', 0.47, 0.18);
+  const titanium = matte('#a7afb7', 0.63, 0.11);
+
+  addShell(group, 'Casco facetado', [
+    [-0.137, 0.134, 0.103, 0.103, 0.001],
+    [-0.105, 0.175, 0.137, 0.120, -0.009],
+    [-0.047, 0.151, 0.147, 0.122, -0.008],
+    [0.064, 0.163, 0.145, 0.119, -0.013],
+    [0.120, 0.138, 0.136, 0.108, -0.015],
+    [0.155, 0.109, 0.111, 0.088, -0.016],
+    [0.183, 0.061, 0.072, 0.057, -0.020],
+  ], crown);
+
+  const eyePort = { sides: 10, arc: 1.41, close: false, profile: (angle) => -0.025 * Math.cos(angle) ** 5 };
+  addShell(group, 'Borracha da viseira', [
+    [-0.040, 0.166, 0.153, 0.123, -0.006],
+    [-0.010, 0.167, 0.152, 0.123, -0.007],
+    [0.072, 0.170, 0.149, 0.122, -0.010],
+    [0.085, 0.167, 0.149, 0.120, -0.011],
+  ], rubber, eyePort);
+  addShell(group, 'Viseira fumê', [
+    [-0.026, 0.171, 0.151, 0.125, -0.005],
+    [0.015, 0.174, 0.151, 0.124, -0.007],
+    [0.064, 0.173, 0.149, 0.124, -0.010],
+  ], visor, { ...eyePort, arc: 1.31 });
+  addShell(group, 'Reflexo superior da viseira', [
+    [0.046, 0.176, 0.149, 0.1245, -0.009],
+    [0.065, 0.174, 0.149, 0.1245, -0.010],
+  ], visorTop, { ...eyePort, arc: 1.27 });
+  addShell(group, 'Contorno de proteção no queixo', [
+    [-0.050, 0.172, 0.151, 0.125, -0.004],
+    [-0.035, 0.175, 0.151, 0.126, -0.005],
+  ], titanium, { ...eyePort, arc: 1.24 });
+  addShell(group, 'Entrada de ar do queixo', [
+    [-0.105, 0.180, 0.149, 0.127, -0.001],
+    [-0.087, 0.173, 0.149, 0.127, 0.004],
+    [-0.080, 0.167, 0.149, 0.127, 0.005],
+  ], graphite, { ...eyePort, arc: 0.56, profile: (angle) => 0.012 * Math.cos(angle) });
+  for (const side of [-1, 1]) {
+    const hinge = mesh('Dobradiça da viseira', new THREE.CylinderGeometry(0.026, 0.031, 0.013, 6), graphite);
+    hinge.position.set(0.01, 0.025, side * 0.117);
+    hinge.rotation.x = Math.PI / 2;
+    group.add(hinge);
+  }
+  return group;
+}
+
+function fittedShell(bone, name, at, along, material, rows, sides = 8) {
+  const object = mesh(name, shell(rows, { sides }), material);
+  const orientation = new THREE.Quaternion().setFromUnitVectors(axisY, along);
+  attach(bone, object, at, orientation);
+}
+
+function segment(bone, end, name, material, width, thickness, fraction, side = 0, projection = 0) {
+  const start = position(bone);
+  const finish = position(end);
+  const half = start.distanceTo(finish) * 0.37;
+  const direction = finish.clone().sub(start).normalize();
+  const at = start.lerp(finish, fraction).addScaledVector(axisZ, side * projection);
+  fittedShell(bone, name, at, direction, material, [
+    [-half, thickness * 0.55, thickness * 0.54, width * 0.50],
+    [-half * 0.39, thickness, thickness * 0.89, width],
+    [half * 0.56, thickness * 0.93, thickness * 0.80, width * 0.94],
+    [half, thickness * 0.64, thickness * 0.54, width * 0.68],
+  ]);
+}
+
+function ridingSuit(bones, color, model) {
+  const size = model === 'female' ? 0.88 : 1;
+  const armor = matte(color.clone().lerp(new THREE.Color('#75838e'), 0.23), 0.73);
+  const hardPoints = matte(color.clone().lerp(new THREE.Color('#161c23'), 0.31), 0.78);
+  const seams = matte(color.clone().lerp(new THREE.Color('#879099'), 0.48), 0.82);
+  for (const [side, sign] of [['L', -1], ['R', 1]]) {
+    const b = (name) => bones.get(name + side);
+    segment(b('upper_arm'), b('elbow'), 'Ombreira facetada', armor, 0.079 * size, 0.080 * size, 0.33, sign, 0.014);
+    segment(b('forearm'), b('hand'), 'Proteção do antebraço', hardPoints, 0.054 * size, 0.053 * size, 0.43, sign, 0.008);
+    segment(b('thigh'), b('knee'), 'Painel lateral da calça', armor, 0.068 * size, 0.071 * size, 0.54, sign, 0.018);
+    segment(b('knee'), b('shin'), 'Joelheira', hardPoints, 0.064 * size, 0.062 * size, 0.28, sign, 0.013);
+    segment(b('shin'), b('foot'), 'Caneleira', armor, 0.057 * size, 0.056 * size, 0.66, sign, 0.011);
+    const hand = b('hand');
+    const handFront = position(b('middle01'));
+    segment(hand, b('middle01'), 'Luva de pilotagem', hardPoints, 0.047 * size, 0.032 * size, 0.33);
+    const knuckles = mesh('Proteção dos nós dos dedos', new THREE.BoxGeometry(0.024, 0.015, 0.061 * size), seams);
+    attach(hand, knuckles, handFront.add(point([0, 0.017, 0])), new THREE.Quaternion());
+  }
+  const chest = bones.get('chest');
+  const spine = bones.get('spine01');
+  const up = position(bones.get('neck')).sub(position(spine)).normalize();
+  const back = new THREE.Vector3().crossVectors(up, axisZ).negate().normalize();
+  const at = position(spine).lerp(position(bones.get('neck')), 0.60).addScaledVector(back, 0.105 * size);
+  fittedShell(chest, 'Protetor dorsal articulado', at, up, armor, [
+    [-0.174 * size, 0.027, 0.023, 0.049 * size],
+    [-0.094 * size, 0.039, 0.029, 0.082 * size],
+    [0.070 * size, 0.046, 0.038, 0.109 * size],
+    [0.138 * size, 0.032, 0.023, 0.077 * size],
+  ]);
+  for (const offset of [-0.068, 0.021, 0.090]) {
+    const band = mesh('Friso do protetor dorsal', new THREE.BoxGeometry(0.009, 0.013, 0.135 * size), seams);
+    attach(chest, band, at.clone().addScaledVector(up, offset).addScaledVector(back, 0.041),
+      new THREE.Quaternion().setFromUnitVectors(axisY, up));
+  }
+}
+
+export function buildRider(model, mounts, color = '#384655') {
+  const baseColor = new THREE.Color(color);
+  const cloth = baseColor.clone().lerp(new THREE.Color('#1e2630'), 0.30);
+  const { group, bones } = modelInstance(model, cloth);
+  group.name = 'Piloto Body-kun';
+  const pelvis = bones.get('pelvis');
+  const hips = point(mounts.seat).add(point([0.018, model === 'female' ? 0.073 : 0.080, 0]));
+  const restFeet = ['L', 'R'].map((side) => worldRotation(bones.get('foot' + side)));
+  const restHead = worldRotation(bones.get('head'));
+  pelvis.position.copy(pelvis.parent.worldToLocal(hips));
+  for (const [name, angle] of [['pelvis', 28], ['spine01', 20], ['spine02', 9], ['chest', 10], ['neck', -12]]) {
+    bend(bones.get(name), angle);
+  }
+  group.updateMatrixWorld(true);
+
+  const localAcross = axisZ.clone().negate();
+  const localForward = point([0.88, -0.475, 0]).normalize();
+  const localDown = new THREE.Vector3().crossVectors(localAcross, localForward);
+  const handRotation = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(localAcross, localForward, localDown),
+  );
+  for (const [index, side] of ['L', 'R'].entries()) {
+    const sign = index === 0 ? -1 : 1;
+    const wrist = point(mounts.grips[index]).add(point([-0.069, 0.043, 0]));
+    const peg = point(mounts.footrests[index]).add(point([-0.082, model === 'female' ? 0.137 : 0.180, 0]));
+    reach(bones, ['upper_arm', 'elbow', 'forearm', 'hand'].map((name) => name + side), wrist, point([-0.30, -0.57, sign * 0.83]));
+    setRotation(bones.get('hand' + side), handRotation);
+    grip(bones, side);
+    reach(bones, ['thigh', 'knee', 'shin', 'foot'].map((name) => name + side), peg, point([1, 0.09, sign * 0.65]));
+    setRotation(bones.get('foot' + side), new THREE.Quaternion().setFromAxisAngle(axisZ, -0.10).multiply(restFeet[index]));
+  }
+
+  const head = bones.get('head');
+  const tilt = new THREE.Quaternion().setFromAxisAngle(axisZ, -0.10);
+  setRotation(head, tilt.clone().multiply(restHead));
+  attach(head, helmet(baseColor), position(head), tilt);
+  ridingSuit(bones, baseColor, model);
+  group.updateMatrixWorld(true);
+  return group;
+}
+
+export function buildStandingActor(model, color = '#52627a') {
+  const { group, bones } = modelInstance(model, color);
+  group.name = 'Body-kun';
+  const waist = position(bones.get('pelvis')).y;
+  for (const [side, sign] of [['L', -1], ['R', 1]]) {
+    const wrist = point([0.049, waist - 0.034, sign * (model === 'female' ? 0.136 : 0.195)]);
+    reach(bones, ['upper_arm', 'elbow', 'forearm', 'hand'].map((name) => name + side),
+      wrist, point([-0.71, -0.05, sign * 0.31]));
+    grip(bones, side, 0.24);
+  }
+  group.updateMatrixWorld(true);
+  return group;
+}

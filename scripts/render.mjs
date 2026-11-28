@@ -1,0 +1,120 @@
+import { execFile } from "node:child_process";
+import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs, promisify } from "node:util";
+import { chromium } from "playwright";
+
+const run = promisify(execFile);
+const chromiumFlags = [
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+  "--disable-dev-shm-usage",
+];
+
+async function startBrowser() {
+  const options = { headless: true, args: chromiumFlags };
+  if (process.env.LOW_POLY_CHROMIUM_PATH) {
+    return chromium.launch({ ...options, executablePath: process.env.LOW_POLY_CHROMIUM_PATH });
+  }
+
+  try {
+    return await chromium.launch(options);
+  } catch (error) {
+    if (!error.message.includes("Executable doesn't exist")) throw error;
+    const alternatives = process.platform === "darwin"
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+      : ["/usr/bin/chromium", "/usr/bin/google-chrome"];
+    for (const executablePath of alternatives) {
+      try {
+        await access(executablePath);
+      } catch {
+        continue;
+      }
+      return chromium.launch({ ...options, executablePath });
+    }
+    throw new Error("Chromium indisponível. Instale com npx playwright install chromium ou configure LOW_POLY_CHROMIUM_PATH.");
+  }
+}
+
+function validateMetadata({ width, height, frames, fps }, video) {
+  if (![width, height, frames, fps].every((value) => Number.isSafeInteger(value) && value > 0)) {
+    throw new Error("A cena tem dimensões ou uma duração inválida.");
+  }
+  if (video && (width % 2 || height % 2)) {
+    throw new Error("A largura e a altura precisam ser pares para exportar MP4.");
+  }
+}
+
+async function capture(input, staging, video) {
+  const browser = await startBrowser();
+  try {
+    const context = await browser.newContext({ deviceScaleFactor: 1, offline: true });
+    await context.route(/^https?:/i, (request) => request.abort());
+    const page = await context.newPage();
+    const url = pathToFileURL(resolve(input));
+    url.hash = "capture";
+    await page.goto(url.href, { waitUntil: "load" });
+    await page.waitForFunction(() => window.lowPolyReady || window.lowPolyError);
+    const metadata = await page.evaluate(() => {
+      if (window.lowPolyError) throw new Error(window.lowPolyError);
+      return window.lowPolyMetadata;
+    });
+    validateMetadata(metadata, video);
+
+    await page.setViewportSize({ width: metadata.width, height: metadata.height });
+    const viewport = page.locator("#viewport");
+    const lastFrame = video ? metadata.frames : 1;
+    for (let frame = 1; frame <= lastFrame; frame++) {
+      await page.evaluate((number) => window.lowPolyDrawFrame(number), frame);
+      const file = video ? "frame-" + String(frame).padStart(6, "0") + ".png" : "preview.png";
+      await viewport.screenshot({ path: join(staging, file), animations: "disabled" });
+    }
+    if (video) await copyFile(join(staging, "frame-000001.png"), join(staging, "preview.png"));
+    return metadata;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function encode(staging, { fps }) {
+  const ffmpeg = process.env.LOW_POLY_FFMPEG || "ffmpeg";
+  try {
+    await run(ffmpeg, [
+      "-hide_banner", "-loglevel", "error", "-nostdin",
+      "-framerate", String(fps), "-start_number", "1", "-i", join(staging, "frame-%06d.png"),
+      "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+      "-movflags", "+faststart", join(staging, "scene.mp4"),
+    ]);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error("FFmpeg indisponível. Instale-o ou configure LOW_POLY_FFMPEG.");
+    throw error;
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: { input: { type: "string" }, out: { type: "string" }, video: { type: "boolean" } },
+  });
+  if (!values.input || !values.out) {
+    throw new Error("Uso: node scripts/render.mjs --input scene.html --out DIRETÓRIO [--video]");
+  }
+
+  await mkdir(values.out, { recursive: true });
+  const staging = await mkdtemp(join(values.out, ".low-poly-frames-"));
+  try {
+    const metadata = await capture(values.input, staging, values.video);
+    if (values.video) {
+      await encode(staging, metadata);
+      await rename(join(staging, "scene.mp4"), join(values.out, "scene.mp4"));
+    }
+    await rename(join(staging, "preview.png"), join(values.out, "preview.png"));
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

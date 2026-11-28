@@ -1,0 +1,35 @@
+name: low-poly-director
+services:
+  low-poly:
+    build: .
+    image: low-poly-director:0.2.0
+    init: true
+    stdin_open: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=512m,mode=1777
+    network_mode: none
+    user: "${LOW_POLY_UID:-1000}:${LOW_POLY_GID:-1000}"
+    environment:
+      HOME: /tmp
+      LOW_POLY_PUBLIC_WORKSPACE: ${LOW_POLY_OUTPUT_DIR:-}
+      LOW_POLY_RENDER_TIMEOUT_SECONDS: ${LOW_POLY_RENDER_TIMEOUT_SECONDS:-900}
+    volumes:
+      - type: bind
+        source: ${LOW_POLY_OUTPUT_DIR:-./output}
+        target: /workspace
+  github:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: Dockerfile.github
+    image: low-poly-director-github:local
+    init: true
+    environment:
+      GH_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPOSITORY: ${LOW_POLY_GITHUB_REPOSITORY:-capitoliomcps/mcp.low-poly}
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=32m,mode=1777
+    volumes:
+      - type: bind
+        source: .
+        target: /repo
