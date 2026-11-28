@@ -35,6 +35,8 @@ let references = [];
 let scope = 0;
 let renderRequest = 0;
 let loadingRevision;
+let exporting = false;
+let exportedVideo;
 const releaseArtwork = attachEmptyMonitor(panel['empty-art']);
 const pathEditor = attachPathEditor({
   stage: panel.stage, getViewer: () => viewer, getScene: () => sceneSpec,
@@ -93,6 +95,72 @@ function updateControls() {
   panel['step-next'].disabled = !viewer || currentFrame >= frames;
   panel.scrubber.max = frames;
   panel.dropzone.disabled = !connected || !project || readingFiles;
+  panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting;
+}
+
+function resetExport() {
+  exportedVideo = undefined;
+  panel['export-result'].hidden = true;
+  panel['download-mp4'].hidden = true;
+  panel['export-location'].hidden = true;
+  panel['export-location'].textContent = '';
+}
+
+async function exportMp4() {
+  if (panel['export-mp4'].disabled) return;
+  const selected = { project, scene_id: sceneId, revision, video: true };
+  const currentScope = scope;
+  exporting = true;
+  resetExport();
+  panel['export-result'].hidden = false;
+  panel['export-result'].dataset.error = 'false';
+  panel['export-status'].textContent = 'Gerando o vídeo da revisão ' + selected.revision.slice(0, 7) + '… Você pode continuar trabalhando.';
+  panel['export-mp4'].textContent = 'Gerando MP4…';
+  panel['export-mp4'].setAttribute('aria-busy', 'true');
+  updateControls();
+  try {
+    const result = structured(await callTool('export_low_poly_scene', selected, 1200000));
+    if (scope !== currentScope || stopped || sceneId !== selected.scene_id) return;
+    if (!result?.artifacts?.video?.path) throw new Error('O arquivo MP4 não foi confirmado.');
+    exportedVideo = result.download;
+    panel['export-status'].textContent = 'MP4 pronto · revisão ' + selected.revision.slice(0, 7);
+    panel['export-location'].textContent = 'Salvo em ' + result.artifacts.video.path;
+    panel['export-location'].hidden = false;
+    panel['download-mp4'].hidden = !exportedVideo || !app.getHostCapabilities()?.downloadFile;
+  } catch (error) {
+    if (scope !== currentScope || stopped || sceneId !== selected.scene_id) return;
+    panel['export-result'].dataset.error = 'true';
+    panel['export-status'].textContent = 'Não foi possível exportar o MP4. ' + error.message;
+  } finally {
+    exporting = false;
+    panel['export-mp4'].textContent = 'Exportar MP4';
+    panel['export-mp4'].setAttribute('aria-busy', 'false');
+    updateControls();
+  }
+}
+
+async function downloadMp4() {
+  if (!exportedVideo || panel['download-mp4'].disabled) return;
+  const currentScope = scope;
+  const video = exportedVideo;
+  panel['download-mp4'].disabled = true;
+  panel['download-mp4'].textContent = 'Baixando…';
+  panel['export-result'].dataset.error = 'false';
+  try {
+    const result = await app.downloadFile({ contents: [{ type: 'resource_link', ...video }] }, { timeout: 120000 });
+    if (result.isError) throw new Error('O download foi cancelado ou recusado.');
+    if (scope === currentScope && !stopped && video === exportedVideo) {
+      panel['export-status'].textContent = 'MP4 pronto. Download solicitado.';
+    }
+  } catch (error) {
+    if (scope === currentScope && !stopped && video === exportedVideo) {
+      panel['export-result'].dataset.error = 'true';
+      panel['export-status'].textContent = error.message + ' O MP4 continua salvo no local indicado.';
+    }
+  } finally {
+    panel['download-mp4'].disabled = false;
+    panel['download-mp4'].textContent = 'Baixar MP4';
+  }
 }
 
 function timecode(frame) {
@@ -163,6 +231,7 @@ function releaseView() {
 function showScene(state) {
   const spec = state.scene;
   const sameScene = sceneId === state.scene_id;
+  if (!sameScene) resetExport();
   const resume = sameScene && playback !== undefined;
   const seconds = sameScene ? (currentFrame - 1) / fps : 0;
   const nextCanvas = document.createElement('canvas');
@@ -222,6 +291,7 @@ function setProject(name, pinnedScene) {
   renderRequest += 1;
   loadingRevision = undefined;
   sceneId = revision = failedRevision = undefined;
+  resetExport();
   releaseView();
   sceneSpec = undefined;
   pathEditor.refresh();
@@ -483,6 +553,8 @@ panel.preview.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 panel.play.addEventListener('click', togglePlay);
+panel['export-mp4'].addEventListener('click', () => void exportMp4());
+panel['download-mp4'].addEventListener('click', () => void downloadMp4());
 panel.scrubber.addEventListener('input', () => {
   pause();
   draw(panel.scrubber.valueAsNumber);

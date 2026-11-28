@@ -21,7 +21,7 @@ from mcp.server import MCPServer
 from mcp.server.apps import Apps
 from mcp.server.mcpserver.resources import FunctionResource
 from mcp.types import ImageContent, TextContent, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from direction import DirectionBrief, RecordedDirection, RequestText, read_direction
 from direction_method import direction_guide
@@ -669,13 +669,40 @@ def render_revision(path: Path, video: bool) -> dict:
     return describe_revision(path)
 
 
+def exported_video_path(project: str, scene_id: str, revision: str) -> Path:
+    project = TypeAdapter(Slug).validate_python(project)
+    scene_id = TypeAdapter(Slug).validate_python(scene_id)
+    revision = TypeAdapter(Revision).validate_python(revision)
+    revision_path(project, scene_id, revision)
+    path = workspace_path(project, scene_id, "revisions", revision, "video", "scene.mp4")
+    if not path.is_file():
+        raise ValueError("O MP4 desta revisão ainda não foi exportado.")
+    return path
+
+
+@mcp.resource(
+    "low-poly://exports/{project}/{scene_id}/{revision}/scene.mp4",
+    name="low-poly-exported-mp4", mime_type="video/mp4",
+)
+def read_exported_video(project: Slug, scene_id: Slug, revision: Revision) -> bytes:
+    """Entrega somente o MP4 já exportado da revisão indicada."""
+    return exported_video_path(project, scene_id, revision).read_bytes()
+
+
 @mcp.tool()
 async def export_low_poly_scene(
     scene_id: Slug, revision: Revision, project: Slug = "default", video: bool = True,
 ) -> dict:
     """Captura os quadros da revisão e grava PNG e MP4. Use video=false para obter só o PNG."""
     path = revision_path(project, scene_id, revision)
-    return await asyncio.to_thread(render_revision, path, video)
+    result = await asyncio.to_thread(render_revision, path, video)
+    if video:
+        file = exported_video_path(project, scene_id, revision)
+        result["download"] = {
+            "uri": f"low-poly://exports/{project}/{scene_id}/{revision}/scene.mp4",
+            "name": f"{scene_id}-{revision}.mp4", "mimeType": "video/mp4", "size": file.stat().st_size,
+        }
+    return result
 
 
 def main():

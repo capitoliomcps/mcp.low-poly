@@ -90,6 +90,7 @@ _TOPICS = {
         "summary": "Grave um PNG ou um MP4 da revisão escolhida para usar como referência visual.",
         "steps": [
             "Confira o início, o momento decisivo e o final na reprodução. A exportação usa a câmera ativa e a revisão indicada.",
+            "No painel, clique em Exportar MP4 junto aos controles de reprodução. Aguarde a mensagem MP4 pronto. O local do arquivo aparece abaixo; Baixar MP4 fica disponível quando o aplicativo oferece downloads.",
             "Peça um PNG para uma imagem do primeiro quadro, ou um MP4 para o clipe completo. Diga a duração e o formato desejados para que o modelo ajuste a cena antes de exportar.",
             "O exportador captura os quadros no navegador e codifica MP4 H.264 sem áudio. A duração é o número de quadros dividido pela cadência.",
             "Use o arquivo entregue como referência em uma IA de vídeo que aceite esse tipo de entrada. Cada revisão conserva seus próprios arquivos.",

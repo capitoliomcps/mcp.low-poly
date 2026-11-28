@@ -7,6 +7,7 @@
   <style><!-- DIRECTOR_CSS --></style>
 </head>
 <body>
+  <div id="director-shell">
   <header class="masthead">
     <div class="mast-inner">
       <h1><span class="poly-mark" aria-hidden="true"><i></i><i></i><i></i></span>Low Poly <span class="wordmark-tail">Director</span></h1>
@@ -64,11 +65,19 @@
               <button id="play" type="button" class="play" aria-label="Reproduzir" title="Reproduzir ou pausar (espaço)" disabled></button>
               <button id="step-next" type="button" aria-label="Próximo quadro" title="Próximo quadro (→)" disabled><i class="step-glyph" aria-hidden="true"></i></button>
             </div>
-            <output id="timecode" class="timecode" for="scrubber" aria-live="off">00:00.00</output>
+            <div class="transport-actions">
+              <output id="timecode" class="timecode" for="scrubber" aria-live="off">00:00.00</output>
+              <button id="export-mp4" class="export-button" type="button" disabled>Exportar MP4</button>
+            </div>
           </div>
           <div class="timeline">
             <input id="scrubber" type="range" min="1" max="1" step="1" value="1" aria-label="Quadro" disabled>
             <div class="timeline-scale" aria-hidden="true"><span>0 s</span><span id="timeline-mid">—</span><span id="timeline-end">—</span></div>
+          </div>
+          <div id="export-result" class="export-result" hidden>
+            <p id="export-status" role="status" aria-live="polite"></p>
+            <button id="download-mp4" class="tool" type="button" hidden>Baixar MP4</button>
+            <small id="export-location" hidden></small>
           </div>
         </div>
         <footer class="monitor-foot"><span class="frame-label">Quadro <output id="frame-value" aria-live="off">—</output></span><span id="aspect">—</span></footer>
@@ -109,6 +118,7 @@
       </aside>
     </div>
   </main>
+  </div>
   <script><!-- DIRECTOR_JS --></script>
 </body>
 </html>

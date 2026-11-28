@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.2.1** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.2.2** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -38,6 +38,7 @@ Uma direção parcial já pode produzir a composição inicial no visor. O model
 - **Tempo.** A pose inicial corresponde ao quadro-fonte 1. Os keyframes usam quadros-fonte crescentes. Cada janela de velocidade tem início e fim em segundos do clipe final e altera o relógio de todos os objetos e da câmera. O MP4 mantém a duração `frames / fps`.
 - **Coordenadas.** X e Y ficam no chão. Z aponta para cima. A rotação é em graus em torno de Z. A frente dos veículos aponta para +X no ângulo zero.
 - **Arquivos.** Cada mudança cria uma nova revisão com JSON de cena e HTML offline. A exportação gera PNG e MP4 H.264, com pixels `yuv420p` e sem áudio. O MP4 é o arquivo a fornecer como referência a uma IA de vídeo compatível.
+- **Exportar pelo painel.** Clique em **Exportar MP4**, junto à reprodução. A exportação usa a revisão exibida no momento do clique e permite continuar trabalhando. Ao terminar, o painel informa o local salvo e oferece **Baixar MP4** nos aplicativos que permitem downloads.
 
 Os rascunhos orientam o agente na composição e permanecem disponíveis para revisão. O exemplo urbano mostra uma carenagem facetada, rodas vazadas, piloto, tráfego e um andaime na lateral da rua. O observatório aplica o mesmo motor a uma arquitetura costeira feita com malhas próprias da cena.
 

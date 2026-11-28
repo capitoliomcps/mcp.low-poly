@@ -20,7 +20,15 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; }
+body { margin: 0; background: var(--desk); color: var(--paper); }
+#director-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--desk);
+  color: var(--paper);
+  color-scheme: dark;
+}
 h1,h2,h3,p,dl,dd,ul { margin: 0; }
 button,input { color: inherit; font: inherit; }
 button { padding: 0; border: 0; background: none; }
@@ -94,7 +102,15 @@ main { padding-bottom: 32px; }
 .stage-caption { position:absolute; z-index:2; inset:auto auto 10% 7%; color:#c3c6bf; font:10px var(--mono); background:#171a1bd9; padding:3px 5px; pointer-events:none; }
 .stage[data-empty="false"] .stage-caption,.stage[data-has-scene="true"][data-guides="false"] .stage-caption { display:none; }
 .transport { padding:12px 15px 5px; }
-.transport-top { margin-bottom:5px; }
+.transport-top { margin-bottom:5px; flex-wrap:wrap; }
+.transport-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px; margin-left:auto; }
+.export-button { min-height:36px; padding:0 12px; border:1px solid var(--rail); border-radius:5px; color:var(--paper); background:#282c2d; font-size:12px; font-weight:570; }
+.export-button:enabled:hover { border-color:var(--amber); color:var(--amber); }
+.export-button[aria-busy="true"] { opacity:1; color:var(--soft); }
+.export-result { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; margin-top:10px; padding-top:10px; border-top:1px solid var(--seam); color:var(--soft); font-size:12px; line-height:1.5; }
+.export-result[data-error="true"] { color:var(--fault); }
+.export-result small { flex-basis:100%; font-size:10px; color:var(--engraved); overflow-wrap:anywhere; user-select:text; }
+#download-mp4 { color:var(--amber); text-decoration:underline; text-underline-offset:3px; }
 .playback { gap:3px; }
 .playback button { display:grid; place-items:center; width:30px; height:31px; color:var(--soft); border-radius:4px; }
 .playback .play { width:40px; height:32px; background:var(--amber); color:#22190f; }
