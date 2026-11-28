@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,47}$")]
 Revision = Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
 Coordinate = Annotated[float, Field(ge=-10_000, le=10_000)]
+# Camera cues on a route anchor: degrees relative to the route direction, and a height (Y) correction in metres.
+LookYaw = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+LookPitch = Annotated[float, Field(ge=-80, le=80, allow_inf_nan=False)]
+HeightOffset = Annotated[float, Field(ge=-500, le=500, allow_inf_nan=False)]
 GroundPosition = tuple[Coordinate, Coordinate]
 PathTarget = Annotated[str, Field(pattern=r"^(?:(?:object|camera):)?[a-z0-9][a-z0-9_-]{0,47}$")]
 Position = tuple[Coordinate, Coordinate, Coordinate]
@@ -25,6 +29,9 @@ Lighting = Literal["clay", "golden_hour", "overcast", "cinematic"]
 AppearanceMode = Literal["clay", "color"]
 InsertionAppearance = Literal["ask", "clay", "color"]
 Interpolation = Literal["linear", "smooth"]
+PathInterpolation = Literal["linear", "bezier"]
+NodeMode = Literal["smooth", "corner"]
+PathAim = Literal["keep", "path"]
 VehicleVariant = Literal["sedan", "taxi", "utility", "flatbed", "amber"]
 Kind = Literal[
     "cube", "sphere", "cylinder", "cone", "tree", "rock", "house",
@@ -180,18 +187,59 @@ class Palette(SceneData):
 class GroundKeyframe(SceneData):
     frame: SourceFrame
     position: GroundPosition
+    # Bézier handles, absolute XY in metres (only with interpolation="bezier"). Segment i runs from position[i]
+    # through handle_out[i] and handle_in[i + 1] to position[i + 1]; a missing handle lies on the straight line,
+    # one third along the segment (see web/ground-path.js).
+    # Omitted from scene.json when empty, so linear paths are written exactly as before Bézier existed.
+    handle_in: GroundPosition | None = Field(None, exclude_if=lambda value: value is None)
+    handle_out: GroundPosition | None = Field(None, exclude_if=lambda value: value is None)
+    node_mode: NodeMode | None = Field(None, exclude_if=lambda value: value is None,
+                                       description="smooth mantém as alças alinhadas; corner permite quina.")
+    # Camera-only look offsets at this anchor. They are interpolated between anchors and added to the path-wide
+    # aim_yaw/aim_pitch. Keeping them on the timed keyframe makes position and directed view one reversible cue.
+    look_yaw: LookYaw = Field(0, exclude_if=lambda value: value == 0,
+                              description="Giro local da câmera neste ponto, em graus, somado a aim_yaw (exige aim=path).")
+    look_pitch: LookPitch = Field(0, exclude_if=lambda value: value == 0,
+                                  description="Inclinação local neste ponto, em graus, somada a aim_pitch (exige aim=path).")
+    height_offset: HeightOffset = Field(0, exclude_if=lambda value: value == 0,
+                                        description="Correção de altura Y da câmera neste ponto, em metros, somada à "
+                                                    "altura autoral. Positivo sobe, negativo desce. Vale nos dois modos de olhar.")
 
 
 class GroundPath(SceneData):
     """XY on the floor, timed in source frames just like the other animation tracks."""
 
+    interpolation: PathInterpolation = Field("linear", exclude_if=lambda value: value == "linear")
     keyframes: list[GroundKeyframe] = Field(min_length=2, max_length=128)
+    # Cameras only. keep: the camera keeps its directed view while it travels (the original behaviour).
+    # path: it turns to look along the route (its tangent), turned by aim_yaw and tilted by aim_pitch, in degrees.
+    aim: PathAim = Field("keep", exclude_if=lambda value: value == "keep")
+    aim_yaw: Annotated[float, Field(ge=-180, le=180)] = Field(0, exclude_if=lambda value: value == 0)
+    aim_pitch: Annotated[float, Field(ge=-80, le=80)] = Field(0, exclude_if=lambda value: value == 0)
 
     @model_validator(mode="after")
     def has_travel(self):
         for previous, following in zip(self.keyframes, self.keyframes[1:]):
             if previous.frame >= following.frame or previous.position == following.position:
                 raise ValueError("Use pontos consecutivos distintos, em quadros-fonte crescentes.")
+        if self.interpolation == "linear" and any(
+            key.handle_in is not None or key.handle_out is not None or key.node_mode is not None for key in self.keyframes
+        ):
+            raise ValueError("Alças e modo de ponto só valem em trajetórias interpolation=bezier.")
+        if self.interpolation == "bezier":
+            for key in self.keyframes[1:-1]:
+                if key.node_mode != "smooth" or key.handle_in is None or key.handle_out is None:
+                    continue
+                incoming = (key.handle_in[0] - key.position[0], key.handle_in[1] - key.position[1])
+                outgoing = (key.handle_out[0] - key.position[0], key.handle_out[1] - key.position[1])
+                product = (incoming[0] ** 2 + incoming[1] ** 2) ** .5 * (outgoing[0] ** 2 + outgoing[1] ** 2) ** .5
+                cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
+                dot = incoming[0] * outgoing[0] + incoming[1] * outgoing[1]
+                if product < 1e-12 or abs(cross) > product * 1e-6 or dot >= 0:
+                    raise ValueError("Um ponto smooth precisa de alças alinhadas em lados opostos. Use corner para criar uma quina.")
+        directed_keys = any(key.look_yaw or key.look_pitch for key in self.keyframes)
+        if self.aim == "keep" and (self.aim_yaw or self.aim_pitch or directed_keys):
+            raise ValueError("Giro e inclinação do olhar, gerais ou por ponto, só valem com aim=path.")
         return self
 
 
@@ -231,6 +279,14 @@ class SceneSpec(SceneData):
         targets.update(f"camera:{camera.id}" for camera in getattr(self, "cameras", []))
         if self.ground_paths.keys() - targets:
             raise ValueError("A trajetória precisa pertencer a uma câmera ou objeto da cena.")
+        if any(path.aim != "keep" and not (key == "camera" or key.startswith("camera:")) for key, path in self.ground_paths.items()):
+            raise ValueError("Olhar para o trajeto vale só para câmeras; objetos mantêm a orientação dirigida.")
+        if any(
+            not (key == "camera" or key.startswith("camera:"))
+            and any(point.look_yaw or point.look_pitch or point.height_offset for point in path.keyframes)
+            for key, path in self.ground_paths.items()
+        ):
+            raise ValueError("Pontos de câmera (giro, inclinação e altura Y por ponto) valem só para câmeras.")
         return self
 
 

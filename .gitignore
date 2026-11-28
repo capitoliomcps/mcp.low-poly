@@ -12,5 +12,6 @@ sessions/
 *.pyc
 CLAUDE-CODEX.md
 PROPOSTA-VISUAL-CLAUDE.md
+Claude outputs/
 revisao/
 .docker-work/

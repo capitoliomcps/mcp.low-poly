@@ -3,8 +3,10 @@ import { createScene } from './scene.js';
 import { preloadRiders } from './rider.js';
 import { attachEmptyMonitor } from './empty-monitor.js';
 import { attachPathEditor } from './path-editor.js';
+import { attachPathLibrary } from './path-library.js';
 import { attachProjectPicker } from './project-picker.js';
 import { attachAppearanceControls } from './appearance-controls.js';
+import { attachCameraCards } from './camera-cards.js';
 import { version } from '../package.json';
 
 const app = new App({ name: 'Low Poly Director', version });
@@ -38,7 +40,11 @@ let scope = 0;
 let renderRequest = 0;
 let loadingRevision;
 let exporting = false;
+let pathEditing = false;
+// The path editor's local rehearsal: a draft route shown in the viewer, never published before Aplicar.
+let rehearsal = { key: undefined, path: null, clear: false, view: 'plan', swapped: false };
 let exportedVideo;
+let exportedPrompt;
 const projectPicker = attachProjectPicker({
   panel, currentProject: () => project,
   call: async (name, args) => structured(await callTool(name, args, 30000)),
@@ -59,28 +65,128 @@ const appearanceControls = attachAppearanceControls({
     notifyDirectionContext();
   },
 });
+const cameraCards = attachCameraCards({
+  panel, context: () => ({ project, scene_id: sceneId, revision, frames, fps }),
+  call: async (name, args) => structured(await callTool(name, args, 30000)),
+  seek: (seconds) => seekFrame(1 + seconds * fps),
+  onChange: () => notifyDirectionContext(),
+});
 const releaseArtwork = attachEmptyMonitor(panel['empty-art']);
 const pathEditor = attachPathEditor({
-  stage: panel.stage, getViewer: () => viewer, getScene: () => sceneSpec,
+  stage: panel.stage, getViewer: () => viewer, getScene: () => sceneSpec, getRevision: () => revision,
+  getFrame: () => currentFrame,
   onStart() {
     pause();
+    pathEditing = true;
     for (const region of document.querySelectorAll('.transport,#guide-toggle')) region.inert = true;
+    updateControls();
   },
   onExit() {
+    endRehearsal();
+    pathEditing = false;
     for (const region of document.querySelectorAll('.transport,#guide-toggle')) region.inert = false;
+    updateControls();
     draw(currentFrame);
   },
-  async onApply(target, points) {
+  onPreview({ key, path, clear = false }) {
+    if (rehearsal.key && rehearsal.key !== key) showPublishedRoute(rehearsal.key);
+    rehearsal.key = key;
+    rehearsal.path = path;
+    rehearsal.clear = clear;
+    applyRehearsal();
+    pathLibrary?.render();
+  },
+  onView(mode, key) {
+    rehearsal.view = mode;
+    if (rehearsal.key && rehearsal.key !== key) showPublishedRoute(rehearsal.key);
+    rehearsal.key = key;
+    // Plan: the canvas shows the map, so the transport rests. Scene: play and scrub the draft through the camera.
+    if (mode === 'plan') pause();
+    panel.transport.inert = mode === 'plan';
+    const through = mode === 'scene' ? rehearsalSpec(key) : null;
+    if (through) { swapViewer(through); rehearsal.swapped = true; }
+    else if (rehearsal.swapped) { swapViewer(sceneSpec); rehearsal.swapped = false; }
+    applyRehearsal();
+    updateControls();
+  },
+  async onApply(target, points, curve, baseRevision, rehearsed) {
     const currentScope = scope;
+    // The editor sends the revision the drawing started on; the backend refuses it if the scene moved on.
+    if (!baseRevision) throw new Error('A revisão de origem do traçado é desconhecida. Redesenhe sobre a cena atual.');
+    if (curve?.reset) {
+      const reset = structured(await callTool('reset_low_poly_trajectory', {
+        project, scene_id: sceneId, target, base_revision: baseRevision, to: curve.reset,
+        ...(curve.initialRevision ? { expected_initial_revision: curve.initialRevision } : {}),
+      }, 120000));
+      if (!reset?.revision) throw new Error('A volta à trajetória inicial não foi confirmada.');
+      lastApplied = { key: rehearsal.key, rehearsed, stored: reset.scene?.ground_paths?.[rehearsal.key] ?? null };
+      if (scope !== currentScope || stopped || sceneId !== reset.scene_id) return;
+      await applyState(reset);
+      notifyDirectionContext({ target, revision: reset.revision, reset: curve.reset });
+      return;
+    }
+    if (curve?.restore) {
+      const restored = structured(await callTool('restore_low_poly_trajectory', {
+        project, scene_id: sceneId, entry_id: curve.restore, base_revision: baseRevision,
+        ...(curve.libraryVersion == null ? {} : { expected_library_version: curve.libraryVersion }),
+      }, 120000));
+      if (!restored?.revision) throw new Error('A volta ao trajeto salvo não foi confirmada.');
+      lastApplied = { key: rehearsal.key, rehearsed, stored: restored.scene?.ground_paths?.[rehearsal.key] ?? null };
+      if (scope !== currentScope || stopped || sceneId !== restored.scene_id) return;
+      await applyState(restored);
+      notifyDirectionContext({ target, revision: restored.revision, restored: curve.restore });
+      return;
+    }
     const result = structured(await callTool('apply_low_poly_path', {
-      project, scene_id: sceneId, base_revision: revision, target, points,
+      project, scene_id: sceneId, base_revision: baseRevision, target, points,
+      interpolation: curve?.interpolation ?? 'linear', ...(curve?.handles ? { handles: curve.handles } : {}),
+      ...(curve?.looks ? { looks: curve.looks } : {}),
+      ...(curve?.aim ? { aim: curve.aim, aim_yaw: curve.aim_yaw ?? 0, aim_pitch: curve.aim_pitch ?? 0 } : {}),
     }, 120000));
+    lastApplied = { key: rehearsal.key, rehearsed, stored: result?.scene?.ground_paths?.[rehearsal.key] };
     if (!result?.revision) throw new Error('A gravação da trajetória não foi confirmada.');
     if (scope !== currentScope || stopped || sceneId !== result.scene_id) return;
     await applyState(result);
-    notifyDirectionContext({ target, revision: result.revision, points: points.length });
+    notifyDirectionContext({ target, revision: result.revision, points: points.length, interpolation: curve?.interpolation ?? 'linear' });
   },
 });
+let lastApplied;
+
+// Scene spec that looks through the camera being edited, when it is not the active one.
+function rehearsalSpec(key) {
+  if (!sceneSpec || !key || !(key === 'camera' || key.startsWith('camera:'))) return null;
+  const active = sceneSpec.active_camera ? 'camera:' + sceneSpec.active_camera : 'camera';
+  return key === active ? null : { ...sceneSpec, active_camera: key === 'camera' ? null : key.slice(7) };
+}
+
+function showPublishedRoute(key) {
+  viewer?.setGroundPath(key, sceneSpec?.ground_paths?.[key] ?? null);
+}
+
+// Same evaluator and clock as the export: the draft path is set on the engine and the frame is redrawn.
+function applyRehearsal() {
+  if (!viewer || !sceneSpec || !rehearsal.key) return;
+  viewer.setGroundPath(rehearsal.key, rehearsal.clear ? null : rehearsal.path ?? sceneSpec.ground_paths?.[rehearsal.key] ?? null);
+  if (rehearsal.view === 'scene') draw(currentFrame);
+  else {
+    viewer.pose(currentFrame);
+    pathEditor.redraw();
+  }
+}
+
+// Cancel or Apply: the viewer goes back to the published scene (Apply then receives the new revision).
+function endRehearsal() {
+  if (rehearsal.swapped) swapViewer(sceneSpec);
+  else if (rehearsal.key) showPublishedRoute(rehearsal.key);
+  rehearsal = { key: undefined, path: null, clear: false, view: 'plan', swapped: false };
+}
+
+const pathLibrary = attachPathLibrary({
+  panel, context: () => ({ project, scene_id: sceneId }), editor: pathEditor,
+  call: async (name, args) => structured(await callTool(name, args, 30000)),
+});
+panel['path-toggle'].addEventListener('click', () => { if (pathEditor.active) void pathLibrary.refresh(true); else pathLibrary.render(); });
+
 const secondsLabel = (seconds) => seconds.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' s';
 
 // Keep the overlays within the actual camera image, including vertical formats and letterboxing.
@@ -117,14 +223,18 @@ function updateControls() {
   panel['step-next'].disabled = !viewer || currentFrame >= frames;
   panel.scrubber.max = frames;
   panel.dropzone.disabled = !connected || !project || !projectPicker.ready || readingFiles;
-  panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting;
+  panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting || pathEditing;
   appearanceControls.refresh(connected);
+  cameraCards.setConnected(connected);
 }
 
 function resetExport() {
   exportedVideo = undefined;
+  exportedPrompt = undefined;
   panel['export-result'].hidden = true;
   panel['download-mp4'].hidden = true;
+  panel['download-prompt'].hidden = true;
+  panel['export-contacts'].hidden = true;
   panel['export-location'].hidden = true;
   panel['export-location'].textContent = '';
 }
@@ -146,10 +256,19 @@ async function exportMp4() {
     if (scope !== currentScope || stopped || sceneId !== selected.scene_id) return;
     if (!result?.artifacts?.video?.path) throw new Error('O arquivo MP4 não foi confirmado.');
     exportedVideo = result.download;
-    panel['export-status'].textContent = 'MP4 pronto · revisão ' + selected.revision.slice(0, 7);
-    panel['export-location'].textContent = 'Salvo em ' + result.artifacts.video.path;
+    exportedPrompt = result.prompt_download;
+    const included = cameraCards.deck.cards.filter((card) => card.enabled).length;
+    panel['export-status'].textContent = 'MP4 e prompt.txt prontos · revisão ' + selected.revision.slice(0, 7) +
+      ' · ' + included + (included === 1 ? ' card de câmera' : ' cards de câmera');
+    panel['export-location'].textContent = 'Salvos em ' + result.artifacts.video.path +
+      (result.artifacts.prompt ? '  ·  ' + result.artifacts.prompt.path : '');
     panel['export-location'].hidden = false;
     panel['download-mp4'].hidden = !exportedVideo || !app.getHostCapabilities()?.downloadFile;
+    panel['download-prompt'].hidden = !exportedPrompt || !app.getHostCapabilities()?.downloadFile;
+    const contacts = result.contacts;
+    panel['export-contacts'].hidden = !contacts || contacts.ok !== false;
+    panel['export-contacts'].textContent = contacts?.ok === false
+      ? 'Atenção: possíveis contatos entre objetos neste vídeo. Confira os quadros indicados. ' + contacts.summary.join(' ') : '';
   } catch (error) {
     if (scope !== currentScope || stopped || sceneId !== selected.scene_id) return;
     panel['export-result'].dataset.error = 'true';
@@ -159,6 +278,21 @@ async function exportMp4() {
     panel['export-mp4'].textContent = 'Exportar MP4';
     panel['export-mp4'].setAttribute('aria-busy', 'false');
     updateControls();
+  }
+}
+
+async function downloadPrompt() {
+  if (!exportedPrompt || panel['download-prompt'].disabled) return;
+  const file = exportedPrompt;
+  panel['download-prompt'].disabled = true;
+  try {
+    const result = await app.downloadFile({ contents: [{ type: 'resource_link', ...file }] }, { timeout: 60000 });
+    if (result.isError) throw new Error('O download foi cancelado ou recusado.');
+  } catch (error) {
+    panel['export-result'].dataset.error = 'true';
+    panel['export-status'].textContent = error.message + ' O prompt.txt continua salvo no local indicado.';
+  } finally {
+    panel['download-prompt'].disabled = false;
   }
 }
 
@@ -199,6 +333,8 @@ function draw(frame) {
   panel.scrubber.value = Math.floor(currentFrame);
   panel.timecode.value = timecode(currentFrame);
   const frameNumber = Math.floor(currentFrame);
+  cameraCards.time((currentFrame - 1) / fps);
+  if (pathEditing) pathEditor.frameChanged();
   panel['frame-value'].value = viewer ? String(frameNumber).padStart(String(frames).length, '0') + ' / ' + frames : '—';
   panel.scrubber.style.setProperty('--progress', (frames > 1 ? (frameNumber - 1) / (frames - 1) * 100 : 0) + '%');
   panel['step-back'].disabled = !viewer || frameNumber <= 1;
@@ -251,21 +387,40 @@ function releaseView() {
   canvas = undefined;
 }
 
+function mountViewer(spec) {
+  const nextCanvas = document.createElement('canvas');
+  nextCanvas.setAttribute('aria-label', 'Cena 3D ' + spec.name);
+  const { width = 960, height = 540 } = spec;
+  const scale = Math.min(1, 1280 / Math.max(width, height));
+  const nextView = createScene(nextCanvas, { ...spec, width: Math.round(width * scale), height: Math.round(height * scale) });
+  return { nextCanvas, nextView };
+}
+
+function swapViewer(spec) {
+  if (!spec) return;
+  const { nextCanvas, nextView } = mountViewer(spec);
+  releaseView();
+  canvas = nextCanvas;
+  viewer = nextView;
+  canvas.style.setProperty('--scene-ratio', String(viewer.width / viewer.height));
+  panel.stage.insertBefore(canvas, panel['path-canvas']);
+  sizeObserver.observe(canvas);
+  draw(currentFrame);
+  pathEditor.redraw();
+}
+
 function showScene(state) {
   const spec = state.scene;
   const sameScene = sceneId === state.scene_id;
   if (!sameScene) resetExport();
   const resume = sameScene && playback !== undefined;
   const seconds = sameScene ? (currentFrame - 1) / fps : 0;
-  const nextCanvas = document.createElement('canvas');
-  nextCanvas.setAttribute('aria-label', 'Cena 3D ' + spec.name);
   const { width = 960, height = 540 } = spec;
-  const scale = Math.min(1, 1280 / Math.max(width, height));
-  const nextView = createScene(nextCanvas, {
-    ...spec, width: Math.round(width * scale), height: Math.round(height * scale),
-  });
+  const { nextCanvas, nextView } = mountViewer(spec);
 
   if (!sameScene && pathEditor.active) pathEditor.cancel();
+  // A new revision ends any rehearsal view through another camera; the editor decides about its draft.
+  rehearsal.swapped = false;
   releaseView();
   canvas = nextCanvas;
   viewer = nextView;
@@ -275,6 +430,10 @@ function showScene(state) {
   canvas.style.setProperty('--scene-ratio', String(viewer.width / viewer.height));
   panel.stage.append(canvas);
   sizeObserver.observe(canvas);
+  if (pathEditor.active && rehearsal.key) {
+    if (rehearsal.view === 'scene' && rehearsalSpec(rehearsal.key)) { swapViewer(rehearsalSpec(rehearsal.key)); rehearsal.swapped = true; }
+    applyRehearsal();
+  }
   panel.stage.dataset.hasScene = 'true';
   panel.stage.dataset.empty = String(spec.preset === 'studio' && !spec.objects?.length && !spec.camera &&
     spec.lighting === 'clay' && !Object.values(spec.palette ?? {}).some(Boolean) && !spec.animation?.camera_orbit &&
@@ -311,6 +470,8 @@ function setProject(name, pinnedScene) {
   project = name;
   projectPicker.reset();
   appearanceControls.reset();
+  cameraCards.reset();
+  pathLibrary.reset();
   followScene = pinnedScene;
   scope += 1;
   renderRequest += 1;
@@ -368,6 +529,8 @@ async function applyState(state) {
   if (!state || state.project !== project) return;
   projectPicker.update(state.project_location);
   appearanceControls.update(state);
+  cameraCards.update(state);
+  pathLibrary.update(state);
   if (Array.isArray(state.references)) {
     const nextReferences = state.references;
     if (JSON.stringify(references) !== JSON.stringify(nextReferences)) {
@@ -528,8 +691,9 @@ async function attachFiles(files) {
 
 function notifyDirectionContext(trajectory) {
   void app.updateModelContext({
-    content: [{ type:'text', text:'Direção do painel. Leia referências com get_low_poly_reference, aparências Clay/Color com get_low_poly_appearance e câmeras e percursos com get_low_poly_trajectory.' }],
+    content: [{ type:'text', text:'Direção do painel. Leia referências com get_low_poly_reference, aparências Clay/Color com get_low_poly_appearance, câmeras e percursos com get_low_poly_trajectory e cards de movimento de câmera com get_camera_cards.' }],
     structuredContent: {project, project_folder:projectPicker.folder, appearance:appearanceControls.summary, scene_id:sceneId, revision, trajectory,
+      camera_cards:cameraCards.deck.cards.map(({ id, text, start, end, enabled }) => ({ id, text, start, end, enabled })),
       references:[...contextReferences.values()].filter(ref => ref.project === project && (!ref.scene_id || ref.scene_id === sceneId))},
   }, {timeout:4000}).catch(() => {});
 }
@@ -547,7 +711,7 @@ function seekFrame(frame) {
 
 function expandMonitor(expanded) {
   document.body.classList.toggle('monitor-expanded', expanded);
-  for (const outside of document.querySelectorAll('.masthead,.scene-heading,.sidebar,#project-form')) {
+  for (const outside of document.querySelectorAll('.masthead,.scene-heading,.sidebar,#project-form,.camera-cards')) {
     outside.inert = expanded;
   }
   const button = panel['display-mode'];
@@ -582,6 +746,7 @@ panel.preview.addEventListener('keydown', (event) => {
 panel.play.addEventListener('click', togglePlay);
 panel['export-mp4'].addEventListener('click', () => void exportMp4());
 panel['download-mp4'].addEventListener('click', () => void downloadMp4());
+panel['download-prompt'].addEventListener('click', () => void downloadPrompt());
 panel.scrubber.addEventListener('input', () => {
   pause();
   draw(panel.scrubber.valueAsNumber);

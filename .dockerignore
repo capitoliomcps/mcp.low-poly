@@ -12,6 +12,9 @@
 !updates.py
 !projects.py
 !appearance.py
+!camera_moves.py
+!camera_library.json
+!trajectories.py
 !RELEASE_NOTES.md
 !examples/
 !examples/*.json

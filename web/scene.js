@@ -7,6 +7,7 @@ import { buildCinematicCity, buildScaffolding } from './city.js';
 import { buildRider, buildStandingActor } from './rider.js';
 import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
 import { applyAppearance, neutralColor } from './appearance.js';
+import { sampleGroundPath } from './ground-path.js';
 
 const TO_RADIANS = Math.PI / 180;
 const DEFAULT_PALETTE = {
@@ -327,48 +328,59 @@ export function buildScene(spec) {
   applyAppearance(environment, appearance);
 
   const objects = [];
-  const animated = [];
+  // Animated objects by id. A record is rebuilt when a path is previewed (setGroundPath below).
+  const animated = new Map();
+  const placed = new Map();
+
+  function animateObject(entry, object, groundRoute) {
+    // Bézier routes are sampled by arc length in ground-path.js; linear routes keep the original code below.
+    const groundCurve = groundRoute?.interpolation === 'bezier' ? groundRoute : undefined;
+    let groundTrack = groundRoute && !groundCurve ? groundRoute.keyframes : undefined;
+    if (!(entry.keyframes?.length || groundTrack || groundCurve)) return null;
+    const track = prepareTrack({
+      location: entry.location ?? [0, 0, 0],
+      rotation_z: entry.rotation_z ?? 0,
+      pitch: entry.pitch ?? 0,
+      roll: entry.roll ?? 0,
+    }, entry.keyframes);
+    const smooth = entry.interpolation === 'smooth';
+    const axles = object.children.flatMap((child) => child.userData.axles ?? []);
+    if (axles.length && groundTrack) {
+      let travelled = 0;
+      groundTrack = groundTrack.map((point, index, path) => {
+        const previous = path[index - 1];
+        if (previous) {
+          const heading = frameAt(track, (previous.frame + point.frame) / 2, smooth).rotation_z * TO_RADIANS;
+          travelled += (point.position[0] - previous.position[0]) * Math.cos(heading)
+            + (point.position[1] - previous.position[1]) * Math.sin(heading);
+        }
+        return { ...point, travelled };
+      });
+    } else if (axles.length) {
+      let travelled = 0;
+      track.forEach((pose, index) => {
+        const previous = track[index - 1];
+        if (previous) {
+          const dx = pose.location[0] - previous.location[0];
+          const dy = pose.location[1] - previous.location[1];
+          const heading = (pose.rotation_z + previous.rotation_z) * TO_RADIANS / 2;
+          travelled += dx * Math.cos(heading) + dy * Math.sin(heading);
+        }
+        pose.travelled = travelled;
+      });
+    }
+    return { object, track, axles, smooth, groundTrack, groundCurve };
+  }
+
   for (const entry of spec.objects ?? []) {
     const object = kit.place(scene, entry);
     applyAppearance(object, entry.appearance ?? appearance);
     objects.push(object);
+    placed.set(entry.id, { entry, object });
     const pathKey = entry.id === 'camera' ? 'object:camera' : entry.id;
-    let groundTrack = Object.hasOwn(spec.ground_paths ?? {}, pathKey) ? spec.ground_paths[pathKey].keyframes : undefined;
-    if (entry.keyframes?.length || groundTrack) {
-      const track = prepareTrack({
-        location: entry.location ?? [0, 0, 0],
-        rotation_z: entry.rotation_z ?? 0,
-        pitch: entry.pitch ?? 0,
-        roll: entry.roll ?? 0,
-      }, entry.keyframes);
-      const smooth = entry.interpolation === 'smooth';
-      const axles = object.children.flatMap((child) => child.userData.axles ?? []);
-      if (axles.length && groundTrack) {
-        let travelled = 0;
-        groundTrack = groundTrack.map((point, index, path) => {
-          const previous = path[index - 1];
-          if (previous) {
-            const heading = frameAt(track, (previous.frame + point.frame) / 2, smooth).rotation_z * TO_RADIANS;
-            travelled += (point.position[0] - previous.position[0]) * Math.cos(heading)
-              + (point.position[1] - previous.position[1]) * Math.sin(heading);
-          }
-          return { ...point, travelled };
-        });
-      } else if (axles.length) {
-        let travelled = 0;
-        track.forEach((pose, index) => {
-          const previous = track[index - 1];
-          if (previous) {
-            const dx = pose.location[0] - previous.location[0];
-            const dy = pose.location[1] - previous.location[1];
-            const heading = (pose.rotation_z + previous.rotation_z) * TO_RADIANS / 2;
-            travelled += dx * Math.cos(heading) + dy * Math.sin(heading);
-          }
-          pose.travelled = travelled;
-        });
-      }
-      animated.push({ object, track, axles, smooth, groundTrack });
-    }
+    const record = animateObject(entry, object,
+      Object.hasOwn(spec.ground_paths ?? {}, pathKey) ? spec.ground_paths[pathKey] : undefined);
+    if (record) animated.set(entry.id, record);
   }
   const [width, height] = [spec.width ?? 1280, spec.height ?? 720];
   const camera = new THREE.PerspectiveCamera(45, width / height, 0.06, 210);
@@ -382,7 +394,17 @@ export function buildScene(spec) {
   const fps = spec.animation?.fps ?? 24;
   const speedWindows = spec.animation?.speed_windows ?? [];
   const up = new THREE.Vector3(0, 1, 0);
-  const cameraRoute = spec.ground_paths?.[spec.active_camera ? 'camera:' + spec.active_camera : 'camera']?.keyframes;
+  const cameraKey = spec.active_camera ? 'camera:' + spec.active_camera : 'camera';
+  let cameraCurve, cameraRoute, cameraPath, cameraAim, cameraLift;
+  function routeCamera(path) {
+    cameraPath = path;
+    cameraCurve = path?.interpolation === 'bezier' ? path : undefined;
+    cameraRoute = cameraCurve ? undefined : path?.keyframes;
+    cameraAim = path?.aim === 'path' ? { yaw: (path.aim_yaw ?? 0) * TO_RADIANS, pitch: (path.aim_pitch ?? 0) * TO_RADIANS } : undefined;
+    // Height cues (Y) on the anchors. Legacy routes have none and keep exactly the authored height.
+    cameraLift = Boolean(path?.keyframes?.some(key => key.height_offset));
+  }
+  routeCamera(spec.ground_paths?.[cameraKey]);
 
   function draw(frame) {
     const screenTime = (frame - 1) / fps;
@@ -390,10 +412,11 @@ export function buildScene(spec) {
     for (const { start, end, rate } of speedWindows) {
       sourceFrame += fps * Math.max(0, Math.min(screenTime, end) - start) * (rate - 1);
     }
-    for (const { object, track, axles, smooth, groundTrack } of animated) {
+    for (const { object, track, axles, smooth, groundTrack, groundCurve } of animated.values()) {
       const pose = frameAt(track, sourceFrame, smooth);
       object.position.copy(vector(pose.location));
-      const ground = groundTrack ? frameAt(groundTrack, sourceFrame) : null;
+      // On a curve the wheels turn by the real distance along it (the heading stays as directed; see Chamada 02).
+      const ground = groundCurve ? sampleGroundPath(groundCurve, sourceFrame) : groundTrack ? frameAt(groundTrack, sourceFrame) : null;
       if (ground) {
         object.position.x = ground.position[0];
         object.position.z = -ground.position[1];
@@ -408,12 +431,33 @@ export function buildScene(spec) {
       const progress = THREE.MathUtils.clamp((sourceFrame - 1) / (frames - 1), 0, 1);
       cameraPosition.sub(target).applyAxisAngle(up, progress * orbit).add(target);
     }
-    if (cameraRoute) {
-      const { position } = frameAt(cameraRoute, sourceFrame);
-      target.x += position[0] - cameraPosition.x;
-      target.z += -position[1] - cameraPosition.z;
+    if (cameraAim) {
+      // Look along the route: the view turns with the travel direction at this exact source frame. The directed
+      // distance to the target and its elevation are kept, so lens, roll and height stay as they were.
+      const { position, tangent, lookYaw, lookPitch, heightOffset } = sampleGroundPath(cameraPath, sourceFrame);
+      const offset = target.clone().sub(cameraPosition);
+      const reach = Math.max(offset.length(), 1e-3);
+      const limit = 89 * TO_RADIANS;
+      const elevation = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(offset.y / reach, -1, 1))
+        + cameraAim.pitch + lookPitch * TO_RADIANS, -limit, limit);
+      const heading = Math.atan2(tangent[1], tangent[0]) + cameraAim.yaw + lookYaw * TO_RADIANS;
       cameraPosition.x = position[0];
       cameraPosition.z = -position[1];
+      // Height first, aim second: the view is built from the lifted position, so going under a lintel does not tilt it.
+      cameraPosition.y += heightOffset;
+      const flat = Math.cos(elevation) * reach;
+      target.set(cameraPosition.x + Math.cos(heading) * flat, cameraPosition.y + Math.sin(elevation) * reach,
+        cameraPosition.z - Math.sin(heading) * flat);
+    } else if (cameraRoute || cameraCurve) {
+      const { position } = cameraCurve ? sampleGroundPath(cameraCurve, sourceFrame) : frameAt(cameraRoute, sourceFrame);
+      // Keeping the direction, a height cue moves camera and target together: it is position, not aim.
+      const lift = cameraLift ? sampleGroundPath(cameraPath, sourceFrame).heightOffset : 0;
+      target.x += position[0] - cameraPosition.x;
+      target.z += -position[1] - cameraPosition.z;
+      target.y += lift;
+      cameraPosition.x = position[0];
+      cameraPosition.z = -position[1];
+      cameraPosition.y += lift;
     }
     camera.position.copy(cameraPosition);
     camera.lookAt(target);
@@ -423,8 +467,30 @@ export function buildScene(spec) {
     sunlight.position.copy(target).add(offset);
     return { focus: shot.focus_distance || cameraPosition.distanceTo(target), blur: shot.depth_of_field };
   }
+  // Replaces the ground route of one target without rebuilding the scene, for the path editor's preview.
+  // key uses the scene format: 'camera', 'camera:<id>', 'object:camera' or an object id. null removes the route.
+  // Returns false when the target is not part of this view (a camera other than the active one).
+  function setGroundPath(key, path) {
+    if (key === 'camera' || key.startsWith('camera:')) {
+      if (key !== cameraKey) return false;
+      routeCamera(path ?? undefined);
+      return true;
+    }
+    const id = key === 'object:camera' ? 'camera' : key;
+    const item = placed.get(id);
+    if (!item) return false;
+    const record = animateObject(item.entry, item.object, path ?? undefined);
+    if (record) animated.set(id, record);
+    else {
+      animated.delete(id);
+      item.object.position.copy(vector(item.entry.location ?? [0, 0, 0]));
+      rotateObject(item.object, item.entry);
+      for (const axle of item.object.children.flatMap((child) => child.userData.axles ?? [])) axle.group.rotation.z = 0;
+    }
+    return true;
+  }
   draw(1);
-  return { scene, camera, draw, width, height };
+  return { scene, camera, draw, setGroundPath, cameraKey, width, height, fps, frames };
 }
 
 export function createScene(canvas, spec) {
@@ -466,5 +532,6 @@ export function createScene(canvas, spec) {
     composer?.dispose();
     renderer.dispose();
   }
-  return { ...view, renderer, draw, dispose };
+  // pose(frame) moves the scene without rendering, for the path editor's plan view.
+  return { ...view, pose: view.draw, renderer, draw, dispose };
 }

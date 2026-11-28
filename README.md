@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.3.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.4.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -17,6 +17,24 @@ O painel está registrado como aba da conversa nos clientes que oferecem a exten
 Anexe PNG, JPEG ou WebP de até 5 MiB em **Referências**, pelo botão ou arrastando o arquivo. Escolha **Ambiente** para orientar a aparência do lugar ou **Trajetória** para indicar deslocamento, câmeras e direção do olhar. Em Trajetória, acrescente uma legenda, como “a câmera B segue a linha azul e olha para a porta”. O modelo recupera a imagem e a legenda para interpretar o desenho no contexto da conversa. Também é possível enviar a imagem no próprio chat. Assim que o agente criar ou ajustar a cena, a interpretação aparece no visor 3D.
 
 No monitor, abra **Trajetória** para desenhar sobre uma vista de cima do próprio ambiente. Escolha a câmera, personagem ou objeto que vai percorrer o caminho e arraste ou marque pontos com cliques. Use a roda do mouse para aproximar a planta e **Shift + arrasto** para deslocá-la. Você pode arrastar pontos de uma rota existente, **Redesenhar**, **Cancelar** ou **Aplicar percurso**. Ao aplicar, a trajetória vira movimento na cena e pode ser conferida com a reprodução e a barra de tempo. O traço define o percurso no chão. A altura e os demais ajustes continuam disponíveis pelo chat.
+
+O percurso pode ser **Reta** (os pontos ligados por segmentos, como antes) ou **Curva Bézier**. Na curva, cada ponto ganha alças que você arrasta na planta: **Suave** mantém as duas alças alinhadas, **Canto** permite uma quina. O objeto percorre a curva em velocidade constante, no mesmo relógio da cena, e começa e termina nos mesmos quadros. **Desfazer** e **Refazer** (ou Cmd/Ctrl+Z e Cmd/Ctrl+Shift+Z) voltam um gesto inteiro de cada vez. O atalho não age enquanto você digita em um campo.
+
+Enquanto desenha, use **Planta** para editar e **Cena** para ensaiar: o monitor mostra o rascunho em 3D, com reprodução e barra de tempo, exatamente como ficará no vídeo. Nada é gravado durante o ensaio. **Cancelar** volta à cena publicada e **Aplicar** grava o rascunho ensaiado. Se outra revisão chegar enquanto você desenha, o rascunho fica marcado como desatualizado e o Aplicar é bloqueado, para que nada seja aplicado sobre uma cena diferente.
+
+Para câmeras há **Manter direção** (padrão, a câmera desliza sem girar) e **Olhar para o trajeto**, em que ela gira acompanhando a curva. Os controles de giro e inclinação ajustam esse olhar. Lente, rolagem e altura não mudam.
+
+Cada ponto da trajetória de uma câmera é um **marcador** numerado (C1, C2...) na planta, com o desenho da câmera apontando para onde ela olha e um resumo como `C2 ↓35° · Y−1,4 m`. Clique em um marcador para abrir o **Ponto de câmera**:
+
+- **Giro local** e **Inclinação local** dirigem o olhar naquele momento e se somam ao ajuste geral. Pedem **Olhar para o trajeto**.
+- **Altura Y**, em metros, sobe (positivo) ou desce (negativo) a câmera a partir da altura dirigida. Vale também em **Manter direção**, porque é posição, não olhar.
+- **Nivelar ponto** zera só o giro e a inclinação daquele marcador. **Zerar Y** zera só a altura.
+
+Entre um marcador e o seguinte, olhar e altura mudam aos poucos, no mesmo tempo do movimento. Assim um plano contínuo pode descer de drone olhando para baixo, passar sob a cabeceira de uma porta, nivelar dentro da casa e sair com um novo olhar. Arrastar um controle mostra o resultado ao vivo; soltar é um passo de Desfazer. Só selecionar um marcador não altera a rota publicada.
+
+**Trajetória inicial.** O primeiro traço desenhado para cada câmera ou objeto fica guardado no histórico da cena, em todos os projetos, inclusive nos criados antes deste recurso. Se o percurso for mudando até perder o formato, **Voltar à inicial** põe esse primeiro traço em ensaio, exatamente como era (pontos, alças, tempos e olhar), e **Aplicar** volta a ele. **Sem traço** volta ao movimento original da cena, de antes de qualquer desenho. Nada é gravado até Aplicar, e a trajetória inicial continua disponível depois de qualquer volta.
+
+Cada cena guarda até **10 trajetos com nome**. Salve o percurso atual ou o rascunho, teste outro e volte com **Carregar**: o trajeto carregado entra em ensaio e só é publicado ao Aplicar. Salvar a câmera com o movimento autoral guarda também a ausência de percurso, de modo que voltar a ele restaura a câmera original. Com a lista cheia, o painel pede qual trajeto substituir. Um trajeto que não cabe mais na cena (alvo removido ou duração menor) é recusado sem cortes.
 
 A ficha mostra quantas câmeras existem e qual está ativa. Peça pelo chat para adicionar câmeras com nome ou escolher qual delas filma o plano. A cena guarda as alternativas em `cameras` e a escolha em `active_camera`; a câmera principal permanece disponível. Cada câmera pode ter seu próprio percurso.
 
@@ -47,6 +65,21 @@ Uma direção parcial já pode produzir a composição inicial no visor. O model
 Os rascunhos orientam o agente na composição e permanecem disponíveis para revisão. O exemplo urbano mostra uma carenagem facetada, rodas vazadas, piloto, tráfego e um andaime na lateral da rua. O observatório aplica o mesmo motor a uma arquitetura costeira feita com malhas próprias da cena.
 
 [Análise dos textos exibidos no vídeo](VIDEO-REFERENCE.md) · [Cena urbana](examples/cidade-em-movimento.json) · [Observatório costeiro](examples/observatorio-das-mares.json)
+
+## Contatos entre objetos
+
+O motor não tem física. Carros, motos e personagens seguem keyframes e trajetórias desenhadas, e nada impede que um atravesse o outro. A ferramenta `check_low_poly_contacts` roda a mesma cena do painel quadro a quadro e compara as caixas orientadas de cada objeto, com os personagens Body-kun medidos na pose em que estão. Ela lista **possíveis contatos e seus tempos**, e também as passagens rentes, abaixo da folga pedida (0,3 m por padrão). São caixas aproximadas: um contato só é apontado quando a caixa orientada e a caixa alinhada aos eixos se sobrepõem no mesmo quadro. Formas côncavas, terreno em malha e peças articuladas ainda podem acusar contato sem toque real, então confira o quadro indicado antes de mudar a cena. A exportação faz a mesma conferência e mostra um aviso no painel. O vídeo é gerado mesmo assim, para o caso de o contato ser intencional.
+
+## Movimentos de câmera para o prompt
+
+Descreva o movimento com suas palavras, no chat ou no painel (**Movimentos de câmera → Descreva o movimento**). O MCP procura na biblioteca e escreve a linha do prompt. Por exemplo, “uma câmera persegue o motoqueiro pelas costas” vira:
+
+> “um tracking over the shoulder do motoqueiro com lente de 24 mm ou 35 mm, enquanto uma segunda câmera num drone acompanha o movimento de cima em god view”
+
+- **Cards com tempo.** Cada sugestão aceita vira um card com início e fim em segundos do vídeo final. O card aparece sobre o monitor exatamente no seu intervalo, e a barra de tempo marca onde cada um começa e termina.
+- **Incluir, retirar e editar.** Desmarque **No prompt** para tirar um card sem perdê-lo, use **Editar** para mudar o texto ou os tempos (o botão **agora** usa o tempo do monitor) e **Retirar** para apagá-lo. Tudo também funciona pelo chat.
+- **Entrega.** **Exportar MP4** grava `scene.mp4` e `prompt.txt` lado a lado. O texto lista só os cards incluídos, em ordem, com os tempos `[mm:ss.cc – mm:ss.cc]`. **Ver prompt.txt** gera o arquivo sem renderizar o vídeo.
+- **Biblioteca.** A base inicial (`camera_library.json`) traz os nove movimentos do guia “Movimento de câmera” e movimentos extras, como drone em god view, drone em perseguição, tracking frontal baixo e câmera travada. Movimentos novos do diretor ficam em `camera-library.user.json`, na pasta de trabalho, e se somam à base. As sugestões aceitas também contam pontos e ganham prioridade com o uso.
 
 ## Instalação local
 
@@ -106,10 +139,19 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `get_low_poly_scene`, `list_low_poly_scenes` | Recuperam a cena editável e o histórico do projeto. |
 | `get_low_poly_reference` | Entrega o rascunho como imagem para o agente inspecionar. |
 | `get_low_poly_trajectory` | Consulta as câmeras, a câmera ativa, os percursos e as referências de Trajetória. |
-| `apply_low_poly_path` | Aplica um percurso desenhado à câmera, personagem ou objeto da revisão indicada. |
+| `apply_low_poly_path` | Aplica um percurso desenhado (reta ou Bézier com alças; para câmeras, o modo de olhar e, em `looks`, giro, inclinação e altura Y por ponto) à câmera, personagem ou objeto da revisão indicada. |
+| `list_low_poly_trajectories`, `get_low_poly_saved_trajectory` | Listam e abrem os até 10 trajetos salvos da cena, sem publicar nada. |
+| `save_low_poly_trajectory`, `remove_low_poly_trajectory` | Guardam (do percurso atual ou de um rascunho) e retiram trajetos salvos. Com a lista cheia, exigem `replace_id`. |
+| `restore_low_poly_trajectory` | Publica exatamente um trajeto salvo na revisão indicada, ou devolve a câmera ao movimento autoral; exige a `library_version` lida junto do trajeto para impedir uma troca silenciosa. |
+| `get_low_poly_initial_trajectory`, `reset_low_poly_trajectory` | Mostram e republicam a trajetória inicial de um alvo (o primeiro traço, tirado do histórico) ou tiram o traço para voltar ao movimento original. |
 | `get_low_poly_appearance` | Consulta a aparência da cena, as escolhas individuais, a regra de novas inserções e os itens aguardando resposta. |
 | `set_low_poly_appearance` | Altera a cena, elementos por ID ou a regra Clay/Color, protegendo a revisão atual. |
 | `resolve_low_poly_appearance` | Responde às escolhas pendentes e publica o rascunho pronto sem gerar os objetos novamente. |
-| `export_low_poly_scene` | Gera o MP4 e seu primeiro quadro. Use `video=false` para apenas o PNG. |
+| `export_low_poly_scene` | Gera o MP4, seu primeiro quadro e o `prompt.txt` dos cards de câmera. Use `video=false` para apenas o PNG. |
+| `suggest_camera_movement` | Procura na biblioteca o movimento que traduz a descrição e escreve a linha do prompt, com segunda câmera quando combina. |
+| `list_camera_movements`, `save_camera_movement` | Consultam a biblioteca e guardam movimentos novos do diretor. |
+| `get_camera_cards`, `add_camera_card`, `update_camera_card`, `remove_camera_card` | Leem, adicionam, editam (texto, tempos, inclusão no prompt) e retiram cards da cena. |
+| `export_camera_prompt` | Grava o `prompt.txt` da revisão sem renderizar o vídeo. |
+| `check_low_poly_contacts` | Aponta quadro a quadro possíveis contatos entre objetos (caixas aproximadas) e passagens rentes, com tempos e quadros. |
 
 O projeto é um identificador informado na conversa e visto no painel. Cada revisão vive em `<pasta-do-projeto>/<cena>/revisions/<revisão>/`. O local padrão continua sendo `output/<projeto>`. O exportador reaproveita saídas concluídas da mesma revisão. O registro `.projects.json` na pasta de trabalho mantém a localização dos projetos entre conexões.

@@ -54,6 +54,7 @@
     </dialog>
 
     <div class="workspace">
+      <div class="stage-column">
       <section id="preview" class="preview" aria-label="Monitor de cena" tabindex="0">
         <header class="monitor-bar">
           <h3><span class="icon monitor-icon" aria-hidden="true"></span>Monitor de cena</h3>
@@ -74,14 +75,66 @@
             <div class="thirds"></div><div class="safe-frame"></div>
           </div>
           <div id="stage-caption" class="stage-caption">Aguardando uma cena</div>
+          <div id="card-overlay" class="card-overlay" aria-live="polite" hidden></div>
           <canvas id="path-canvas" hidden tabindex="0" aria-label="Desenhar trajetória no plano do ambiente"></canvas>
         </div>
         <div id="path-controls" class="path-controls" hidden>
           <label for="path-target">Trajetória de</label><select id="path-target"></select>
+          <div class="path-shape" role="group" aria-label="Forma do percurso">
+            <button id="path-shape-linear" type="button" aria-pressed="true">Reta</button><button id="path-shape-bezier" type="button" aria-pressed="false">Curva Bézier</button>
+          </div>
+          <div id="path-node-tools" class="path-node-tools" role="group" aria-label="Ponto selecionado" hidden>
+            <span>Ponto</span><button id="path-node-smooth" type="button" aria-pressed="false" title="Alças alinhadas: a curva passa sem quina">Suave</button><button id="path-node-corner" type="button" aria-pressed="false" title="Alças independentes: permite uma quina">Canto</button>
+          </div>
+          <div class="path-view" role="group" aria-label="Vista do editor">
+            <button id="path-view-plan" type="button" aria-pressed="true" title="Editar o traçado visto de cima">Planta</button><button id="path-view-scene" type="button" aria-pressed="false" title="Ensaiar o rascunho na câmera, com reprodução e tempo">Cena</button>
+          </div>
+          <div class="path-navigate" role="group" aria-label="Navegar na planta">
+            <button id="path-hand" type="button" aria-pressed="false" title="Mão: arrastar a planta sem mexer no traçado (H, ou segure Espaço)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.6a6 6 0 0 1-4.6-2.2L4.3 15a1.5 1.5 0 0 1 2.3-1.9L8 14.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Mão</span></button><button id="path-center" type="button" title="Reenquadrar o percurso e o alvo na planta">Centralizar</button>
+          </div>
+          <div class="path-history" role="group" aria-label="Histórico do traçado">
+            <button id="path-undo" type="button" disabled title="Desfazer (Cmd/Ctrl+Z)">Desfazer</button><button id="path-redo" type="button" disabled title="Refazer (Shift+Cmd/Ctrl+Z)">Refazer</button>
+          </div>
+          <div id="path-aim" class="path-aim" hidden>
+            <div class="path-shape" role="group" aria-label="Direção da câmera">
+              <button id="path-aim-keep" type="button" aria-pressed="true" title="A câmera mantém a direção dirigida enquanto anda">Manter direção</button><button id="path-aim-path" type="button" aria-pressed="false" title="A câmera gira para olhar ao longo do trajeto">Olhar para o trajeto</button>
+            </div>
+            <span class="path-aim-caption">Ajuste geral</span>
+            <label class="path-aim-field">Giro <input id="path-aim-yaw" type="range" min="-180" max="180" step="1" value="0" disabled><output id="path-aim-yaw-value" for="path-aim-yaw">0°</output></label>
+            <label class="path-aim-field">Inclinação <input id="path-aim-pitch" type="range" min="-80" max="80" step="1" value="0" disabled><output id="path-aim-pitch-value" for="path-aim-pitch">0°</output></label>
+            <div id="path-point-look" class="path-point-look" hidden>
+              <div class="path-point-look-head"><strong id="path-point-look-title">Ponto de câmera</strong><span id="path-point-look-note">Somado ao ajuste geral</span></div>
+              <label class="path-aim-field">Giro local <input id="path-point-yaw" type="range" min="-180" max="180" step="1" value="0" disabled><output id="path-point-yaw-value" for="path-point-yaw">0°</output></label>
+              <label class="path-aim-field">Inclinação local <input id="path-point-pitch" type="range" min="-80" max="80" step="1" value="0" disabled><output id="path-point-pitch-value" for="path-point-pitch">0°</output></label>
+              <button id="path-point-level" class="path-point-level" type="button" disabled title="Zerar só o giro e a inclinação deste marcador. A altura Y fica como está.">Nivelar ponto</button>
+              <span class="path-point-look-spacer" aria-hidden="true"></span>
+              <label class="path-aim-field path-point-height" title="Altura Y deste marcador em metros, somada à altura dirigida. Positivo sobe, negativo desce.">Altura Y <input id="path-point-height" type="range" min="-30" max="30" step="0.05" value="0" disabled><input id="path-point-height-number" class="path-point-height-number" type="number" min="-500" max="500" step="0.05" value="0" disabled aria-label="Altura Y em metros"><span class="path-point-unit">m</span></label>
+              <button id="path-point-ground" class="path-point-level" type="button" disabled title="Zerar só a altura Y deste marcador">Zerar Y</button>
+            </div>
+          </div>
           <p id="path-status" role="status">Desenhe o percurso na planta.</p>
+          <div id="path-initial" class="path-initial" role="group" aria-label="Trajetória inicial">
+            <div class="path-initial-head"><strong>Trajetória inicial</strong><span id="path-initial-note">O primeiro traço de cada alvo fica no histórico da cena.</span></div>
+            <button id="path-initial-load" type="button" disabled title="Põe em ensaio a primeira trajetória desenhada para este alvo. Não publica: Aplicar volta a ela.">Voltar à inicial</button>
+            <button id="path-initial-authored" type="button" disabled title="Põe em ensaio o movimento original, sem traço desenhado. Não publica: Aplicar remove o traço.">Sem traço</button>
+          </div>
+          <details id="path-library-box" class="path-library" open>
+            <summary>Trajetos salvos <span id="path-library-count" class="reference-count">0/10</span></summary>
+            <div class="path-library-save-row">
+              <input id="path-library-name" type="text" maxlength="60" placeholder="Nome, ex. Perseguição A" aria-label="Nome do trajeto">
+              <button id="path-library-save" type="button" title="Guarda uma cópia do rascunho em ensaio, ou da rota aplicada; não publica">Salvar trajeto</button>
+              <button id="path-library-new" type="button" title="Começa um rascunho novo; os salvos continuam na lista">Novo trajeto</button>
+            </div>
+            <div id="path-library-full" class="path-library-full" hidden>
+              <label for="path-library-replace">Lista cheia. Substituir</label><select id="path-library-replace"></select>
+              <button id="path-library-replace-confirm" type="button">Substituir este</button><button id="path-library-replace-cancel" type="button">Não salvar</button>
+            </div>
+            <p id="path-library-status" class="path-library-status" role="status" hidden></p>
+            <ul id="path-library-list" class="path-library-list" hidden></ul>
+          </details>
           <div class="path-actions"><button id="path-reset" type="button">Redesenhar</button><button id="path-cancel" type="button">Cancelar</button><button id="path-apply" type="button" disabled>Aplicar percurso</button></div>
         </div>
-        <div class="transport" aria-label="Controles da prévia">
+        <div id="transport" class="transport" aria-label="Controles da prévia">
           <div class="transport-top">
             <div class="playback">
               <button id="step-back" type="button" aria-label="Quadro anterior" title="Quadro anterior (←)" disabled><i class="step-glyph back" aria-hidden="true"></i></button>
@@ -94,18 +147,45 @@
             </div>
           </div>
           <div class="timeline">
+            <div id="card-marks" class="card-marks" aria-hidden="true"></div>
             <input id="scrubber" type="range" min="1" max="1" step="1" value="1" aria-label="Quadro" disabled>
             <div class="timeline-scale" aria-hidden="true"><span>0 s</span><span id="timeline-mid">—</span><span id="timeline-end">—</span></div>
           </div>
           <div id="export-result" class="export-result" hidden>
             <p id="export-status" role="status" aria-live="polite"></p>
             <button id="download-mp4" class="tool" type="button" hidden>Baixar MP4</button>
+            <button id="download-prompt" class="tool" type="button" hidden>Baixar prompt.txt</button>
+            <p id="export-contacts" class="export-contacts" role="alert" hidden></p>
             <small id="export-location" hidden></small>
           </div>
         </div>
         <footer class="monitor-foot"><span class="frame-label">Quadro <output id="frame-value" aria-live="off">—</output></span><span id="aspect">—</span></footer>
         <p id="scene-error" class="error" role="alert" hidden></p>
       </section>
+      <details id="cards-panel" class="camera-cards" open>
+        <summary>
+          <span class="cards-summary-title"><span class="icon camera-move-icon" aria-hidden="true"></span><span id="cards-title">Movimentos de câmera</span></span>
+          <span id="cards-count" class="reference-count" title="No prompt / total" hidden></span>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="cards-body">
+          <form id="move-form" class="move-form">
+            <label for="move-description">Descreva o movimento</label>
+            <div class="move-row">
+              <input id="move-description" type="text" maxlength="600" placeholder="Ex. uma câmera persegue o motoqueiro pelas costas" disabled>
+              <input id="move-subject" type="text" maxlength="80" placeholder="Sujeito, ex. o motoqueiro" aria-label="Sujeito do movimento" disabled>
+              <button id="move-suggest" class="secondary-button" type="submit" disabled>Sugerir</button>
+            </div>
+          </form>
+          <ul id="suggestion-list" class="suggestion-list" hidden></ul>
+          <p id="cards-empty" class="cards-empty" hidden>Nenhum card ainda. Peça um movimento no chat ou descreva acima.</p>
+          <ul id="card-list" class="card-list" aria-label="Cards do prompt" hidden></ul>
+          <p id="cards-status" class="appearance-status" role="status" hidden></p>
+          <button id="prompt-preview-toggle" class="tool prompt-toggle" type="button" disabled>Ver prompt.txt</button>
+          <pre id="prompt-preview" class="prompt-preview" hidden></pre>
+        </div>
+      </details>
+      </div>
 
       <aside class="sidebar" aria-label="Detalhes da cena e referências">
         <section class="specs" aria-labelledby="specs-label">

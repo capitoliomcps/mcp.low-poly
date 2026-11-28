@@ -57,7 +57,7 @@
       "kind": "car",
       "location": [-14, -2.12, 0],
       "color": "#86917c",
-      "keyframes": [{"frame": 161, "location": [19.6, -2.12, 0]}]
+      "keyframes": [{"frame": 161, "location": [24, -2.12, 0]}]
     },
     {
       "id": "carro-azul",

@@ -26,12 +26,15 @@ from pydantic import Field, TypeAdapter
 from direction import DirectionBrief, RecordedDirection, RequestText, read_direction
 from direction_method import direction_guide
 from help_guide import HelpTopic, guided_help, help_document
-from paths import ScreenFrame, Stroke, draw_ground_path
+from paths import Handles, Looks, ScreenFrame, Stroke, draw_ground_path, segment_lengths, source_frame
+from trajectories import LIMIT as TRAJECTORY_LIMIT, EntryId, EntryName, TrajectoryStore
 from references import ReferenceKind, list_references, read_reference, save_reference
-from scene_spec import AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from scene_spec import GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
 from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
 from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
+from camera_moves import (CardId, CardStore, CardText, Language, Library, Move, MoveId, Seconds, compile_prompt,
+                          deck_state, suggest, write_prompt)
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -94,7 +97,24 @@ mcp = MCPServer(
         "Para referências de Trajetória, leia a legenda, o alvo e o desenho. Consulte get_low_poly_trajectory "
         "para contar câmeras, localizar a câmera ativa e entender percursos já dirigidos. "
         "Use apply_low_poly_path para materializar o traçado quando autorizado. Passe direction junto com a cena ou a alteração. "
-        "Inspecione o quadro e os momentos decisivos. Exporte quando o usuário pedir."
+        "Inspecione o quadro e os momentos decisivos. Exporte quando o usuário pedir. "
+        "Quando o diretor descrever um movimento de câmera para o prompt da IA de vídeo, use suggest_camera_movement "
+        "com a descrição dele, o sujeito e o intervalo. Mostre a sugestão no chat como citação recuada (> “texto”) "
+        "com o intervalo de tempo, e adicione o card com add_camera_card para ele aparecer no painel no tempo exato. "
+        "O diretor pode retirar, editar ou desligar cards pelo chat ou pelo painel; use update_camera_card e remove_camera_card. "
+        "Cards só entram no prompt.txt quando enabled=true. Para guardar um movimento novo do diretor, use save_camera_movement. "
+        "A exportação entrega o MP4 e o prompt.txt com os cards e seus tempos. "
+        "Trajetos salvos (até 10 por cena) guardam a rota exata de um alvo, ou a ausência de rota quando o movimento é "
+        "autoral; use list/save/get/restore/remove_low_poly_trajectory. Salvar ou carregar não publica a cena; "
+        "restore_low_poly_trajectory publica somente quando o diretor pedir para voltar a um trajeto e deve receber "
+        "expected_library_version devolvida por get_low_poly_saved_trajectory, para não trocar a prévia por outra versão. "
+        "Toda cena guarda, no próprio histórico, a trajetória inicial de cada alvo: a primeira rota desenhada para ele. "
+        "Quando o diretor pedir para voltar ao início, mostre-a com get_low_poly_initial_trajectory e publique com "
+        "reset_low_poly_trajectory (to=initial, ou to=authored para tirar o traço e voltar ao movimento original), "
+        "passando expected_initial_revision. "
+        "O motor não tem física: objetos seguem keyframes e trajetórias e podem se atravessar. Depois de mudar movimentos "
+        "e antes de exportar, use check_low_poly_contacts. Ela usa caixas aproximadas: trate cada item como possível contato, "
+        "confira o quadro indicado antes de afirmar que um objeto atravessa outro e, se o contato não foi pedido, proponha o ajuste."
     ),
     extensions=[apps],
 )
@@ -233,6 +253,11 @@ def write_json(path: Path, data: dict) -> None:
 
 
 def run_node(script: str, *arguments: str, timeout: int) -> str:
+    """Builds and renders: the panel, previews and video capture."""
+    return node_script(script, *arguments, timeout=timeout)
+
+
+def node_script(script: str, *arguments: str, timeout: int) -> str:
     node = os.environ.get("LOW_POLY_NODE") or shutil.which("node")
     if not node:
         raise RuntimeError("Node.js não foi encontrado. Instale Node.js 22 ou superior.")
@@ -273,6 +298,7 @@ def describe_revision(path: Path) -> dict:
         ("preview", path / "preview" / "preview.png"),
         ("video", path / "video" / "scene.mp4"),
         ("video_first_frame", path / "video" / "preview.png"),
+        ("prompt", path / "video" / "prompt.txt" if (path / "video" / "prompt.txt").is_file() else path / "prompt.txt"),
     ):
         if file.is_file():
             result["artifacts"][key] = artifact(file)
@@ -431,7 +457,9 @@ def get_low_poly_trajectory(
                  "location": item.get("location"), "pose_keyframes": len(poses),
                  "drawn_points": len(ground_keys)}
         if ground_keys:
-            entry.update(first_drawn=ground_keys[0], last_drawn=ground_keys[-1])
+            entry.update(first_drawn=ground_keys[0], last_drawn=ground_keys[-1],
+                         interpolation=path.get("interpolation", "linear"), aim=path.get("aim", "keep"),
+                         drawn_length_m=round(sum(segment_lengths(GroundPath.model_validate(path))), 3))
         if camera:
             entry.update(active=key == active, look_at=item.get("target"),
                          automatic=key == "camera" and not scene.get("camera"),
@@ -552,17 +580,30 @@ async def revise_low_poly_scene(
 async def apply_low_poly_path(
     project: Slug, scene_id: Slug, base_revision: Revision, target: PathTarget, points: Stroke,
     start_frame: ScreenFrame = 1, end_frame: ScreenFrame | None = None,
+    interpolation: PathInterpolation = "linear", handles: Handles | None = None,
+    aim: PathAim = "keep", aim_yaw: Annotated[float, Field(ge=-180, le=180)] = 0,
+    aim_pitch: Annotated[float, Field(ge=-80, le=80)] = 0, looks: Looks | None = None,
 ) -> dict[str, object]:
     """Aplica uma linha XY em metros à câmera principal (camera), camera:<id> ou objeto (ID ou object:<id>).
     Use de 2 a 128 pontos, na ordem do movimento. O traço substitui o percurso horizontal daquele alvo,
     conserva altura e orientação e respeita o relógio da cena. Os quadros de tela começam em 1. Antes
     e depois do intervalo o alvo permanece no primeiro e último ponto. Uma base desatualizada dá conflito.
+    interpolation=bezier faz uma curva que passa pelos pontos: handles traz, para cada ponto e na mesma ordem,
+    handle_in/handle_out (XY absolutos em metros) e node_mode (smooth alinha as alças; corner permite quina).
+    Sem handles, a curva recebe alças suaves automáticas. A velocidade segue o comprimento real da curva.
+    Câmeras: aim=keep mantém a direção dirigida; aim=path gira a câmera para olhar ao longo do trajeto, com
+    aim_yaw (giro, graus) e aim_pitch (inclinação, graus) como ajuste geral. looks traz um marcador por ponto, na
+    mesma ordem: look_yaw e look_pitch (graus, só com aim=path) e height_offset (Y em metros, positivo sobe; vale
+    também com aim=keep, porque é posição). Os valores são interpolados no tempo de cada trecho e somados à direção e
+    à altura autorais; a mira é calculada depois da altura. Assim a câmera pode olhar para baixo, descer sob um batente
+    e voltar ao nível dentro da casa. Ponto repetido é descartado junto com seu marcador. Lente e roll ficam iguais.
     """
     base = revision_path(project, scene_id, base_revision)
     if latest_revision(project, scene_id) != base:
         raise ValueError("A cena recebeu outra revisão. Atualize o painel e confira o percurso antes de aplicar.")
     scene = SceneSpec.model_validate(read_json(base / "scene.json"))
-    key, route = draw_ground_path(scene, target, points, start_frame, end_frame)
+    key, route = draw_ground_path(scene, target, points, start_frame, end_frame, interpolation, handles,
+                                  aim, aim_yaw, aim_pitch, looks)
     if scene.ground_paths.get(key) == route:
         result = describe_revision(base)
     else:
@@ -648,6 +689,10 @@ def director_state(project: str, scene_id: str | None, after_revision: str | Non
         "appearance": appearance_summary(SceneSpec.model_validate(read_json(path / "scene.json"))) if path else None,
         "pending_appearance": appearance_drafts(project).pending(scene_id),
     }
+    if path:
+        state["camera_cards"] = deck_state(CardStore(path.parent.parent).read(), revision_timing(path)["duration"])
+        library = TrajectoryStore(path.parent.parent).read()
+        state["saved_trajectories"] = {"version": library.version, "count": len(library.entries), "limit": TRAJECTORY_LIMIT}
     if path and path.name != after_revision:
         state["scene"] = read_json(path / "scene.json")
     return state
@@ -844,6 +889,478 @@ def get_low_poly_reference(
     ]
 
 
+# ------------------------------------------------------------ camera movement cards
+
+def camera_library() -> Library:
+    return Library(workspace())
+
+
+def revision_timing(path: Path) -> dict:
+    """Name, size and clock of a revision; older or minimal revision.json files fall back to scene.json."""
+    info = read_json(path / "revision.json")
+    try:
+        scene = read_json(path / "scene.json")
+    except (OSError, ValueError):
+        scene = {}
+    animation = scene.get("animation") or {}
+    fps = info.get("fps") or animation.get("fps") or 24
+    frames = info.get("frames") or animation.get("frames") or 120
+    return {"name": info.get("name") or scene.get("name") or path.parent.parent.name,
+            "width": info.get("width") or scene.get("width") or 960, "height": info.get("height") or scene.get("height") or 540,
+            "fps": fps, "frames": frames, "duration": frames / fps}
+
+
+def scene_timing(project: str, scene_id: str) -> tuple[Path, dict]:
+    path = latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    return path, revision_timing(path)
+
+
+def cards_result(project: str, scene_id: str, **extra) -> dict[str, object]:
+    path, info = scene_timing(project, scene_id)
+    deck = CardStore(path.parent.parent).read()
+    return {"project": project, "scene_id": scene_id, "revision": path.name,
+            "duration_seconds": info["duration"], "camera_cards": deck_state(deck, info["duration"]), **extra}
+
+
+@mcp.tool(title="Sugerir movimento de câmera", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def suggest_camera_movement(
+    description: Annotated[str, Field(min_length=2, max_length=600)],
+    subject: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
+    subject_en: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
+    language: Language = "pt",
+    start: Seconds | None = None, end: Seconds | None = None,
+    with_secondary: bool | None = None,
+    limit: Annotated[int, Field(ge=1, le=6, strict=True)] = 3,
+) -> dict[str, object]:
+    """Procura na biblioteca o movimento que traduz a descrição do diretor e escreve a linha do prompt.
+    Passe o sujeito com artigo (“o motoqueiro”) para concordar o texto. Em language=en, informe subject_en.
+    with_secondary=false impede a segunda câmera sugerida; true ou omitido a aceita quando a biblioteca combina.
+    Só consulta: para pôr no prompt, adicione o card escolhido com add_camera_card.
+    """
+    seconds = end - start if start is not None and end is not None and end > start else None
+    result = suggest(camera_library(), description, subject=subject, subject_en=subject_en, language=language,
+                     seconds=seconds, limit=limit, with_secondary=with_secondary)
+    if start is not None and end is not None:
+        result["interval"] = {"start": start, "end": end}
+    return result
+
+
+@mcp.tool(title="Biblioteca de movimentos de câmera", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def list_camera_movements(category: Annotated[str, Field(max_length=40)] | None = None) -> dict[str, object]:
+    """Lista os movimentos da biblioteca (guia inicial e entradas do diretor) e as regras de movimento."""
+    library = camera_library()
+    moves, rules, usage = library.load()
+    entries = [{"id": m.id, "name": m.name, "category": m.category, "what": m.what, "use_when": m.use_when,
+                "start_frame": m.start_frame, "lenses": m.lenses, "source": m.source.get("kind"), "uses": usage.get(m.id, 0)}
+               for m in moves.values() if not category or m.category == category]
+    result = {"moves": entries, "categories": sorted({m.category for m in moves.values()}), "rules": rules}
+    if library.skipped:
+        result["ignored_moves"] = library.skipped
+        result["note"] = "Entradas salvas com template inválido foram ignoradas; salve-as de novo com save_camera_movement."
+    return result
+
+
+@mcp.tool(title="Salvar movimento na biblioteca")
+def save_camera_movement(move: Move) -> dict[str, object]:
+    """Guarda um movimento do diretor na biblioteca, que cresce com o uso. Um id existente é substituído pela
+    versão do diretor. Use prompt_pt com {subject}, {de_subject} ou {a_subject} e {lens}; liste palavras-chave
+    em keywords (sufixo * aceita variações, como persegu*). Salve só com a autorização do diretor."""
+    return {"saved": camera_library().save(move)}
+
+
+@mcp.tool(title="Ler cards de câmera", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_camera_cards(scene_id: Slug, project: Slug = "default") -> dict[str, object]:
+    """Lista os cards de movimento da cena, com intervalo, texto e se estão incluídos no prompt."""
+    return cards_result(project, scene_id)
+
+
+@mcp.tool(title="Adicionar card de câmera", meta={"ui": {"visibility": ["model", "app"]}})
+def add_camera_card(
+    scene_id: Slug, text: CardText, start: Seconds, end: Seconds, project: Slug = "default",
+    enabled: bool = True, move_id: MoveId | None = None, secondary_move_id: MoveId | None = None,
+    base_version: Annotated[int, Field(ge=0)] | None = None,
+) -> dict[str, object]:
+    """Adiciona ao prompt um card de movimento no intervalo em segundos do vídeo final.
+    Informe move_id e secondary_move_id quando o texto veio de suggest_camera_movement."""
+    path, info = scene_timing(project, scene_id)
+    deck, card = CardStore(path.parent.parent).add(
+        text=text, start=start, end=end, duration=info["duration"], enabled=enabled,
+        move_id=move_id, secondary_move_id=secondary_move_id, base_version=base_version)
+    camera_library().record_use(move_id, secondary_move_id)
+    return cards_result(project, scene_id, card=card.model_dump(mode="json"))
+
+
+@mcp.tool(title="Editar card de câmera", meta={"ui": {"visibility": ["model", "app"]}})
+def update_camera_card(
+    scene_id: Slug, card_id: CardId, project: Slug = "default",
+    text: CardText | None = None, start: Seconds | None = None, end: Seconds | None = None,
+    enabled: bool | None = None, base_version: Annotated[int, Field(ge=0)] | None = None,
+) -> dict[str, object]:
+    """Altera texto, intervalo ou inclusão no prompt (enabled) de um card. Campos omitidos continuam iguais."""
+    path, info = scene_timing(project, scene_id)
+    deck, card = CardStore(path.parent.parent).update(
+        card_id, duration=info["duration"], base_version=base_version,
+        text=text, start=start, end=end, enabled=enabled)
+    return cards_result(project, scene_id, card=card.model_dump(mode="json"))
+
+
+@mcp.tool(title="Retirar card de câmera", meta={"ui": {"visibility": ["model", "app"]}})
+def remove_camera_card(
+    scene_id: Slug, card_id: CardId, project: Slug = "default",
+    base_version: Annotated[int, Field(ge=0)] | None = None,
+) -> dict[str, object]:
+    """Retira um card da cena. Para só tirá-lo do prompt e mantê-lo à mão, use update_camera_card com enabled=false."""
+    path, _ = scene_timing(project, scene_id)
+    CardStore(path.parent.parent).remove(card_id, base_version=base_version)
+    return cards_result(project, scene_id, removed=card_id)
+
+
+def prompt_for_revision(project: str, scene_id: str, revision: str) -> tuple[Path, str]:
+    path = revision_path(project, scene_id, revision)
+    info = revision_timing(path)
+    text = compile_prompt(scene_name=info["name"], revision=revision, width=info["width"], height=info["height"],
+                          fps=info["fps"], frames=info["frames"], deck=CardStore(path.parent.parent).read(),
+                          video_name=f"{scene_id}-{revision}.mp4")
+    return path, text
+
+
+def prompt_download(project: str, scene_id: str, revision: str, file: Path) -> dict[str, object]:
+    return {"uri": f"low-poly://exports/{project}/{scene_id}/{revision}/prompt.txt",
+            "name": f"{scene_id}-{revision}-prompt.txt", "mimeType": "text/plain", "size": file.stat().st_size}
+
+
+@mcp.tool(title="Gerar prompt.txt", meta={"ui": {"visibility": ["model", "app"]}})
+def export_camera_prompt(scene_id: Slug, revision: Revision, project: Slug = "default") -> dict[str, object]:
+    """Grava o prompt.txt da revisão com os cards incluídos e seus tempos, sem renderizar o vídeo."""
+    path, text = prompt_for_revision(project, scene_id, revision)
+    folder = path / "video" if (path / "video" / "scene.mp4").is_file() else path
+    file = write_prompt(folder, text)
+    return {**describe_revision(path), "prompt_text": text, "prompt_download": prompt_download(project, scene_id, revision, file)}
+
+
+@mcp.resource(
+    "low-poly://exports/{project}/{scene_id}/{revision}/prompt.txt",
+    name="low-poly-camera-prompt", mime_type="text/plain",
+)
+def read_camera_prompt(project: Slug, scene_id: Slug, revision: Revision) -> str:
+    """Entrega o prompt.txt já gerado da revisão indicada."""
+    project = TypeAdapter(Slug).validate_python(project)
+    scene_id = TypeAdapter(Slug).validate_python(scene_id)
+    revision = TypeAdapter(Revision).validate_python(revision)
+    path = revision_path(project, scene_id, revision)
+    for file in (path / "video" / "prompt.txt", path / "prompt.txt"):
+        if file.is_file():
+            return file.read_text(encoding="utf-8")
+    raise ValueError("O prompt.txt desta revisão ainda não foi gerado.")
+
+
+# ------------------------------------------------------------ contact check
+
+ContactClearance = Annotated[float, Field(ge=0, le=5)]
+
+
+def contact_report(path: Path, clearance: float) -> dict[str, object]:
+    # Read-only analysis; it calls Node directly so it never counts as a render.
+    report = json.loads(node_script("check-contacts.mjs", "--spec", str(path / "scene.json"),
+                                 "--clearance", str(clearance), timeout=180))
+    def sec(value: float) -> str:
+        return f"{value:.2f}".replace(".", ",") + " s"
+
+    lines = []
+    for contact in report["contacts"]:
+        worst = f"; pior em {sec(contact['worst_seconds'])}" if "worst_seconds" in contact else ""
+        lines.append(f"Possível contato entre {contact['a']} e {contact['b']} de {sec(contact['start_seconds'])} a "
+                     f"{sec(contact['end_seconds'])} (quadros {contact['start_frame']}–{contact['end_frame']}{worst}).")
+    for near in report["near_misses"]:
+        lines.append(f"{near['a']} passa a menos de {str(clearance).replace('.', ',')} m de {near['b']} de "
+                     f"{sec(near['start_seconds'])} a {sec(near['end_seconds'])}.")
+    report["summary"] = lines or ["Nenhum possível contato entre objetos nesta revisão."]
+    report["ok"] = not report["contacts"]
+    report["method"] = ("Caixas aproximadas: a caixa orientada de cada objeto e a caixa alinhada aos eixos precisam se "
+                        "sobrepor no mesmo quadro. Formas côncavas, terreno em malha e peças articuladas podem acusar "
+                        "contato sem toque real; confira o quadro indicado antes de afirmar.")
+    return report
+
+
+@mcp.tool(title="Conferir contatos entre objetos", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def check_low_poly_contacts(
+    scene_id: Slug, project: Slug = "default", revision: Revision | None = None, clearance: ContactClearance = 0.3,
+) -> dict[str, object]:
+    """Aponta, quadro a quadro, possíveis contatos entre objetos. O motor não tem física: keyframes e trajetórias
+    podem fazer uma moto passar por dentro de um carro sem aviso. contacts lista sobreposições das caixas aproximadas
+    (confirme olhando o quadro); near_misses lista passagens a menos de clearance metros (0 desliga).
+    Sem revision, usa a mais recente da cena."""
+    path = revision_path(project, scene_id, revision) if revision else latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    report = await asyncio.to_thread(contact_report, path, clearance)
+    return {"project": project, "scene_id": scene_id, "revision": path.name, **report}
+
+
+# ------------------------------------------------------------ saved trajectories (up to 10 per scene)
+
+def route_key(target: str) -> str:
+    """Editor target (camera, camera:<id>, object:<id>) → key in scene.ground_paths."""
+    return object_path_key(target.removeprefix("object:")) if target.startswith("object:") else target
+
+
+def editor_target(target: str) -> str:
+    """Canonical target used by the panel; legacy bare object IDs remain readable."""
+    if target == "camera" or target.startswith(("camera:", "object:")):
+        return target
+    return "object:" + target
+
+
+def entry_data(entry) -> dict[str, object]:
+    data = entry.model_dump(mode="json")
+    data["target"] = editor_target(data["target"])
+    return data
+
+
+def entry_check(scene: dict, target: str, path: dict | None, clock: dict | None = None) -> dict[str, object]:
+    """Whether a saved route still fits the scene: the target exists and its times lie inside the current clock."""
+    problems = []
+    key = route_key(target)
+    cameras = {"camera", *("camera:" + c["id"] for c in scene.get("cameras", []))}
+    objects = {object_path_key(o["id"]) for o in scene.get("objects", [])}
+    if key not in cameras and key not in objects:
+        problems.append("O alvo deste trajeto não existe mais na cena.")
+    animation = SceneSpec.model_validate(scene).animation
+    last = source_frame(animation.frames, animation)
+    if path is not None:
+        keys = path["keyframes"]
+        if keys[0]["frame"] < 1 - 1e-9 or keys[-1]["frame"] > last + 1e-9:
+            problems.append(f"Os tempos do trajeto vão até o quadro-fonte {keys[-1]['frame']:.2f}, "
+                            f"mas a cena agora termina no {last:.2f}. Nada foi cortado: ajuste o trajeto ou a duração.")
+        if not problems:
+            try:
+                SceneSpec.model_validate({**scene, "ground_paths": {**scene.get("ground_paths", {}), key: path}})
+            except ValueError as error:
+                problems.append(str(error).splitlines()[-1])
+    current = {"frames": animation.frames, "fps": animation.fps,
+               "speed_windows": [w.model_dump(mode="json") for w in animation.speed_windows]}
+    published = scene.get("ground_paths", {}).get(key)
+    return {"ok": not problems, "problems": problems, "key": key,
+            "clock_changed": clock is not None and clock != current, "current_clock": current,
+            "applied": (published == path) if path is not None else (published is None)}
+
+
+def saved_list(project: str, scene_id: str) -> dict[str, object]:
+    latest = latest_revision(project, scene_id)
+    if latest is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    scene = read_json(latest / "scene.json")
+    library = TrajectoryStore(latest.parent.parent).read()
+    entries = []
+    for entry in library.entries:
+        data = entry_data(entry)
+        check = entry_check(scene, entry.target, data["path"], data["clock"])
+        entries.append({**data, "kind": "autoral" if entry.path is None else entry.path.interpolation,
+                        "status": "aplicado" if check["applied"] else "salvo", "check": check})
+    return {"project": project, "scene_id": scene_id, "revision": latest.name, "version": library.version,
+            "limit": TRAJECTORY_LIMIT, "entries": entries}
+
+
+@mcp.tool(title="Listar trajetos salvos", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def list_low_poly_trajectories(scene_id: Slug, project: Slug = "default") -> dict[str, object]:
+    """Lista os até 10 trajetos salvos da cena, com alvo, forma, mira e se cada um é o aplicado agora."""
+    return saved_list(project, scene_id)
+
+
+@mcp.tool(title="Salvar trajeto", meta={"ui": {"visibility": ["model", "app"]}})
+def save_low_poly_trajectory(
+    scene_id: Slug, name: EntryName, target: PathTarget, project: Slug = "default",
+    path: GroundPath | None = None, from_scene: bool = False,
+    base_version: Annotated[int, Field(ge=0)] | None = None, replace_id: EntryId | None = None,
+) -> dict[str, object]:
+    """Guarda uma cópia nomeada da rota de um alvo, sem publicar a cena. from_scene=true copia a rota aplicada na
+    revisão mais recente, ou a ausência de rota quando o alvo se move só pelos keyframes autorais. Senão, envie path
+    (formato de ground_paths). No limite de 10, informe replace_id para substituir um trajeto escolhido pelo diretor."""
+    latest = latest_revision(project, scene_id)
+    if latest is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    scene = read_json(latest / "scene.json")
+    key = route_key(target)
+    target = editor_target(target)
+    if from_scene:
+        if path is not None:
+            raise ValueError("Use from_scene=true ou envie path, não os dois.")
+        stored = scene.get("ground_paths", {}).get(key)
+        path = GroundPath.model_validate(stored) if stored is not None else None
+    data = path.model_dump(mode="json") if path is not None else None
+    check = entry_check(scene, target, data)
+    if not check["ok"]:
+        raise ValueError(" ".join(check["problems"]))
+    animation = SceneSpec.model_validate(scene).animation
+    clock = {"frames": animation.frames, "fps": animation.fps,
+             "speed_windows": [w.model_dump(mode="json") for w in animation.speed_windows]}
+    _, entry = TrajectoryStore(latest.parent.parent).save(
+        name=name, target=target, path=path, clock=clock, base_version=base_version, replace_id=replace_id)
+    return {**saved_list(project, scene_id), "saved": entry_data(entry)}
+
+
+@mcp.tool(title="Ler trajeto salvo", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_saved_trajectory(scene_id: Slug, entry_id: EntryId, project: Slug = "default") -> dict[str, object]:
+    """Devolve um trajeto salvo e se ele ainda cabe na cena atual (alvo e tempos), sem publicar nada."""
+    latest = latest_revision(project, scene_id)
+    if latest is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    version, stored = TrajectoryStore(latest.parent.parent).get_with_version(entry_id)
+    entry = entry_data(stored)
+    entry["library_version"] = version
+    return {"project": project, "scene_id": scene_id, "revision": latest.name, "entry": entry,
+            "check": entry_check(read_json(latest / "scene.json"), entry["target"], entry["path"], entry["clock"])}
+
+
+@mcp.tool(title="Voltar a um trajeto salvo", meta={"ui": {"visibility": ["model", "app"]}})
+async def restore_low_poly_trajectory(
+    scene_id: Slug, entry_id: EntryId, base_revision: Revision,
+    expected_library_version: Annotated[int, Field(ge=0)], project: Slug = "default",
+) -> dict[str, object]:
+    """Publica de novo, exatamente, a rota guardada no trajeto (ou remove a rota, se ele era autoral), protegido
+    pela revisão de origem. Passe expected_library_version devolvida por get_low_poly_saved_trajectory; se a entrada
+    mudou depois da prévia, a publicação é recusada. Só use quando o diretor pedir para voltar a esse trajeto."""
+    base = revision_path(project, scene_id, base_revision)
+    if latest_revision(project, scene_id) != base:
+        raise ValueError("A cena recebeu outra revisão. Atualize o painel e confira o percurso antes de aplicar.")
+    library_version, entry = TrajectoryStore(base.parent.parent).get_with_version(entry_id)
+    if expected_library_version != library_version:
+        raise ValueError("Este trajeto salvo mudou desde a prévia. Carregue-o novamente antes de aplicar.")
+    data = read_json(base / "scene.json")
+    path = entry.path.model_dump(mode="json") if entry.path is not None else None
+    check = entry_check(data, entry.target, path)
+    if not check["ok"]:
+        raise ValueError(" ".join(check["problems"]))
+    routes = dict(data.get("ground_paths") or {})
+    if path is None:
+        routes.pop(check["key"], None)
+    else:
+        routes[check["key"]] = path
+    if routes == (data.get("ground_paths") or {}):
+        result = describe_revision(base)
+    else:
+        spec = SceneSpec.model_validate({**data, "ground_paths": routes})
+        result = await asyncio.to_thread(build_revision, project, scene_id, spec, base_revision, require_current=True)
+    published = revision_path(project, scene_id, result["revision"])
+    return {**result, "scene": read_json(published / "scene.json"), "restored": entry_data(entry)}
+
+
+def first_drawn_route(path: Path, key: str) -> tuple[Path, dict] | None:
+    """The first route ever drawn for this target on the current lineage: the oldest revision that has it.
+
+    It is read from the revision history, so every project and scene has it, including ones made before this
+    existed, and nothing is stored or rewritten to keep it."""
+    first, seen = None, set()
+    while path.name not in seen:
+        seen.add(path.name)
+        route = (read_json(path / "scene.json").get("ground_paths") or {}).get(key)
+        if route is not None:
+            first = (path, route)
+        parent = read_json(path / "revision.json").get("parent_revision")
+        if not isinstance(parent, str) or not re.fullmatch(r"[0-9a-f]{12}", parent):
+            break
+        path = path.with_name(parent)
+        if path.is_symlink() or not (path / "revision.json").is_file():
+            break
+    return first
+
+
+def revision_clock(path: Path) -> dict[str, object]:
+    animation = SceneSpec.model_validate(read_json(path / "scene.json")).animation
+    return {"frames": animation.frames, "fps": animation.fps,
+            "speed_windows": [w.model_dump(mode="json") for w in animation.speed_windows]}
+
+
+@mcp.tool(title="Ler trajetória inicial", meta={"ui": {"visibility": ["model", "app"]}},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_initial_trajectory(scene_id: Slug, target: str, project: Slug = "default") -> dict[str, object]:
+    """Mostra a trajetória inicial de um alvo: a primeira rota desenhada para ele nesta cena, tirada do histórico
+    de revisões, e se ela ainda cabe na cena atual. Mostra também o movimento original, sem traço. Não publica."""
+    latest = latest_revision(project, scene_id)
+    if latest is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    data = read_json(latest / "scene.json")
+    key = route_key(editor_target(target))
+    found = first_drawn_route(latest, key)
+    current = (data.get("ground_paths") or {}).get(key)
+    initial = None
+    if found:
+        origin, route = found
+        clock = revision_clock(origin)
+        initial = {
+            "id": origin.name, "name": "Trajetória inicial", "target": editor_target(target), "reset": "initial",
+            "revision": origin.name, "created_at": read_json(origin / "revision.json").get("created_at"),
+            "path": route, "clock": clock, "check": entry_check(data, key, route, clock), "is_current": current == route,
+        }
+    return {
+        "project": project, "scene_id": scene_id, "revision": latest.name, "target": editor_target(target), "key": key,
+        "initial": initial,
+        "authored": {"id": "000000000000", "name": "Movimento original, sem traço", "target": editor_target(target),
+                     "reset": "authored", "path": None, "check": entry_check(data, key, None), "is_current": current is None},
+    }
+
+
+@mcp.tool(title="Voltar à trajetória inicial", meta={"ui": {"visibility": ["model", "app"]}})
+async def reset_low_poly_trajectory(
+    scene_id: Slug, target: str, base_revision: Revision,
+    to: Literal["initial", "authored"] = "initial",
+    expected_initial_revision: Revision | None = None, project: Slug = "default",
+) -> dict[str, object]:
+    """Volta a trajetória de um alvo ao início, protegido pela revisão de origem. to="initial" republica exatamente
+    a primeira rota desenhada para o alvo (veja get_low_poly_initial_trajectory); to="authored" remove o traço e
+    devolve o movimento original da cena. Passe expected_initial_revision da prévia: se o histórico mudou, a
+    publicação é recusada. Só use quando o diretor pedir para voltar ao início."""
+    base = revision_path(project, scene_id, base_revision)
+    if latest_revision(project, scene_id) != base:
+        raise ValueError("A cena recebeu outra revisão. Atualize o painel e confira o percurso antes de aplicar.")
+    data = read_json(base / "scene.json")
+    key = route_key(editor_target(target))
+    path = None
+    origin = None
+    if to == "initial":
+        found = first_drawn_route(base, key)
+        if found is None:
+            raise ValueError("Este alvo ainda não teve trajetória desenhada: o movimento atual já é o inicial.")
+        origin, path = found
+        if expected_initial_revision is not None and expected_initial_revision != origin.name:
+            raise ValueError("A trajetória inicial deste alvo mudou desde a prévia. Carregue-a novamente.")
+    check = entry_check(data, editor_target(target), path)
+    if not check["ok"]:
+        raise ValueError(" ".join(check["problems"]))
+    routes = dict(data.get("ground_paths") or {})
+    if path is None:
+        routes.pop(key, None)
+    else:
+        routes[key] = path
+    if routes == (data.get("ground_paths") or {}):
+        result = describe_revision(base)
+    else:
+        spec = SceneSpec.model_validate({**data, "ground_paths": routes})
+        result = await asyncio.to_thread(build_revision, project, scene_id, spec, base_revision, require_current=True)
+    published = revision_path(project, scene_id, result["revision"])
+    return {**result, "scene": read_json(published / "scene.json"),
+            "reset": {"to": to, "target": editor_target(target), "initial_revision": origin.name if origin else None}}
+
+
+@mcp.tool(title="Remover trajeto salvo", meta={"ui": {"visibility": ["model", "app"]}})
+def remove_low_poly_trajectory(
+    scene_id: Slug, entry_id: EntryId, project: Slug = "default", base_version: Annotated[int, Field(ge=0)] | None = None,
+) -> dict[str, object]:
+    """Remove um trajeto salvo da biblioteca da cena. A cena publicada não muda."""
+    latest = latest_revision(project, scene_id)
+    if latest is None:
+        raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
+    TrajectoryStore(latest.parent.parent).remove(entry_id, base_version)
+    return saved_list(project, scene_id)
+
+
 def render_revision(path: Path, video: bool) -> dict:
     target = path / ("video" if video else "preview")
     expected = ["preview.png", "scene.mp4"] if video else ["preview.png"]
@@ -889,7 +1406,8 @@ def read_exported_video(project: Slug, scene_id: Slug, revision: Revision) -> by
 async def export_low_poly_scene(
     scene_id: Slug, revision: Revision, project: Slug = "default", video: bool = True,
 ) -> dict:
-    """Captura os quadros da revisão e grava PNG e MP4. Use video=false para obter só o PNG."""
+    """Captura os quadros da revisão e grava PNG e MP4. Com vídeo, grava junto o prompt.txt dos cards de câmera.
+    Use video=false para obter só o PNG."""
     path = revision_path(project, scene_id, revision)
     result = await asyncio.to_thread(render_revision, path, video)
     if video:
@@ -898,6 +1416,18 @@ async def export_low_poly_scene(
             "uri": f"low-poly://exports/{project}/{scene_id}/{revision}/scene.mp4",
             "name": f"{scene_id}-{revision}.mp4", "mimeType": "video/mp4", "size": file.stat().st_size,
         }
+        # Cards can change after a cached render, so the prompt is rewritten on every export.
+        _, text = prompt_for_revision(project, scene_id, revision)
+        prompt = write_prompt(path / "video", text)
+        result = {**result, **{"artifacts": describe_revision(path)["artifacts"]}}
+        result["prompt_text"] = text
+        result["prompt_download"] = prompt_download(project, scene_id, revision, prompt)
+        # Exporting never fails because of the check, but the director hears about possible contacts.
+        try:
+            contacts = await asyncio.to_thread(contact_report, path, 0)
+            result["contacts"] = {"ok": contacts["ok"], "summary": contacts["summary"], "items": contacts["contacts"]}
+        except (RuntimeError, ValueError) as error:
+            result["contacts"] = {"ok": None, "summary": [f"Conferência de contatos indisponível: {error}"], "items": []}
     return result
 
 
