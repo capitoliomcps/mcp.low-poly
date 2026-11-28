@@ -118,6 +118,35 @@
           </dl>
           <div class="camera-inventory"><span id="camera-count">Câmeras</span><span id="camera-list">—</span></div>
         </section>
+        <section class="appearance-panel" aria-labelledby="appearance-title">
+          <h3 id="appearance-title">Aparência</h3>
+          <div id="appearance-pending" class="appearance-pending" hidden>
+            <strong>Escolha a aparência antes de inserir</strong>
+            <select id="appearance-request" aria-label="Inserção aguardando escolha" hidden></select>
+            <p id="appearance-question"></p>
+            <div class="appearance-choices"><button id="pending-clay" type="button">Clay neste item</button><button id="pending-color" type="button">Color neste item</button></div>
+            <div class="appearance-choices"><button id="pending-all-clay" type="button">Tudo Clay</button><button id="pending-all-color" type="button">Tudo Color</button></div>
+            <small>“Tudo” aplica à cena inteira e às próximas inserções.</small>
+            <button id="pending-retry" class="secondary-button" type="button" hidden>Tentar inserir novamente</button>
+            <button id="pending-cancel" class="appearance-cancel" type="button">Cancelar inserção</button>
+          </div>
+          <fieldset id="appearance-controls" disabled>
+            <legend class="visually-hidden">Aparência da cena e dos elementos</legend>
+            <span class="appearance-label">Cena</span>
+            <div class="appearance-choices" role="group" aria-label="Aparência da cena">
+              <button id="scene-clay" type="button" aria-pressed="false">Clay</button><button id="scene-color" type="button" aria-pressed="false">Color</button>
+            </div>
+            <label for="appearance-object">Elemento</label>
+            <select id="appearance-object"><option value="">Selecione um elemento</option></select>
+            <label class="visually-hidden" for="appearance-object-mode">Aparência do elemento</label>
+            <select id="appearance-object-mode" disabled><option value="inherit">Seguir a cena</option><option value="clay">Clay</option><option value="color">Color</option></select>
+            <label for="appearance-future">Novos elementos</label>
+            <select id="appearance-future"><option value="ask">Perguntar ao inserir</option><option value="clay">Usar Clay automaticamente</option><option value="color">Usar Color automaticamente</option></select>
+            <div class="appearance-choices"><button id="all-clay" type="button">Tudo Clay</button><button id="all-color" type="button">Tudo Color</button></div>
+            <p class="appearance-note">A aparência da cena preserva as escolhas individuais. “Tudo” aplica a todos e às próximas inserções.</p>
+          </fieldset>
+          <p id="appearance-status" class="appearance-status" role="status" hidden></p>
+        </section>
         <section class="references" aria-labelledby="references-label">
           <div class="reference-heading">
             <h3 id="references-label">Referências</h3><span id="reference-count" class="reference-count" hidden></span>

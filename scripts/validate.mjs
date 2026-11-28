@@ -21,4 +21,5 @@ if (panel.includes('<!-- DIRECTOR_JS -->') || !panel.includes('path-controls')) 
   throw new Error('O painel não foi empacotado corretamente.');
 }
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-q'], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', 'tests/appearance-render.test.mjs', 'tests/appearance-controls.test.mjs'], { cwd: root, stdio: 'inherit' });
 process.stdout.write('LOW POLY DIRECTOR ' + manifest.version + ' validado.\n');

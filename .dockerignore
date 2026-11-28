@@ -11,6 +11,7 @@
 !help_guide.py
 !updates.py
 !projects.py
+!appearance.py
 !RELEASE_NOTES.md
 !examples/
 !examples/*.json

@@ -2,7 +2,7 @@ name: low-poly-director
 services:
   low-poly:
     build: .
-    image: low-poly-director:0.2.3
+    image: low-poly-director:0.3.0
     init: true
     stdin_open: true
     tmpfs:

@@ -24,6 +24,8 @@ _STEPS = {
         "actions": [
             "Identifique o foco. Pode ser um ser vivo, produto, lugar, fenômeno ou relação abstrata. Localize o ponto de vista e escolha uma pista de tamanho, distância ou direção quando isso ajudar a leitura.",
             "Quando o pedido for criar, publique no visor a primeira composição reconhecível assim que souber o que aparece e onde. Se a cena já estiver aberta, revise-a. Trabalhe com IDs estáveis para que a próxima orientação aja sobre os mesmos elementos.",
+            "Antes de inserir um elemento, consulte a aparência e a regra de novos elementos com get_low_poly_appearance. Se a regra for perguntar, pergunte se o item fica em Clay ou Color e ofereça Tudo Clay ou Tudo Color para a cena e as próximas inserções. Uma cor escolhida pelo modelo não representa uma resposta do usuário. Respeite uma escolha já explícita na fala e a regra global salva.",
+            "Se create_low_poly_scene ou revise_low_poly_scene devolver needs_appearance_choice, apresente a pergunta e use resolve_low_poly_appearance com o request_id e as respostas. O rascunho conserva a geometria; não gere nem insira novamente o mesmo item. Aguarde a resposta antes de publicar. Mover ou refinar um elemento existente conserva sua aparência.",
             "Se o pedido mencionar um percurso desenhado, consulte get_low_poly_trajectory na revisão em uso. Identifique se o traço pertence à câmera, ao personagem ou a outro objeto. Para usar uma imagem de referência do painel, leia-a com get_low_poly_reference.",
             "Para uma ação, descreva o estado inicial, a mudança visível e o resultado. Para um quadro estático, diga onde o olhar chega primeiro e o que ele descobre em seguida.",
             "Para uma emoção ou metáfora, proponha uma relação filmável entre elementos da própria ideia. Use o cenário, o vazio e as oclusões com um propósito legível.",
@@ -37,6 +39,7 @@ _STEPS = {
         "goal": "Ligue uma escolha concreta de geometria, luz, câmera ou ritmo à impressão pedida.",
         "actions": [
             "Escolha o traço que identifica o assunto de perfil ou à distância. Modele as quebras de plano onde descrevem anatomia, construção, desgaste ou gesto. Use malha própria para formas específicas.",
+            "Guarde as cores e os materiais característicos do assunto mesmo quando ele for mostrado em Clay. Use appearance para a exibição neutra; não apague a paleta nem pinte o modelo inteiro de cinza para simular Clay.",
             "Posicione luz e câmera para revelar esse traço. Escolha onde concentrar detalhe e contraste e quais áreas podem descansar. Mova a câmera quando o deslocamento revelar algo para o público.",
             "Ao passar à cena 3D, traduza essas escolhas para os recursos disponíveis. Reutilize o Body-kun para figuras humanas. Preserve a anatomia de outros seres. Use escala, orientação e tempo coerentes com o efeito escolhido.",
         ],

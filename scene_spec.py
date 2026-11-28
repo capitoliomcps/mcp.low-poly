@@ -22,6 +22,8 @@ Width = Annotated[int, Field(ge=160, le=3_840, multiple_of=2, strict=True)]
 Height = Annotated[int, Field(ge=90, le=2_160, multiple_of=2, strict=True)]
 Preset = Literal["studio", "urban_street", "coastal_village"]
 Lighting = Literal["clay", "golden_hour", "overcast", "cinematic"]
+AppearanceMode = Literal["clay", "color"]
+InsertionAppearance = Literal["ask", "clay", "color"]
 Interpolation = Literal["linear", "smooth"]
 VehicleVariant = Literal["sedan", "taxi", "utility", "flatbed", "amber"]
 Kind = Literal[
@@ -81,6 +83,7 @@ class SceneObject(SceneData):
     pitch: Angle = 0
     roll: Angle = 0
     color: Color | None = None
+    appearance: AppearanceMode | None = Field(None, description="Clay ou Color escolhido explicitamente pelo usuário para este item. null segue a cena; num item novo com regra ask, aguarde a resposta. Não deduza a escolha do campo color criado pelo modelo.")
     variant: VehicleVariant | None = None
     rider: BodyKun | None = None
     actor: BodyKun | None = None
@@ -203,6 +206,8 @@ class SceneSpec(SceneData):
     width: Width = 960
     height: Height = 540
     lighting: Lighting = "clay"
+    appearance: AppearanceMode = Field("color", description="Aparência base da cena, independente da iluminação; itens podem manter exceções Clay/Color.")
+    insertion_appearance: InsertionAppearance = Field("ask", description="ask pergunta Clay/Color ao inserir cada item. Use clay ou color somente quando o usuário definir uma regra para as próximas inserções.")
     animation: Animation = Field(default_factory=Animation)
     camera: Camera | None = None
     cameras: list[NamedCamera] = Field(default_factory=list, max_length=15)
@@ -236,6 +241,8 @@ class SceneChanges(SceneData):
     width: Width | None = None
     height: Height | None = None
     lighting: Lighting | None = None
+    appearance: AppearanceMode | None = Field(None, description="Aparência base escolhida para a cena; preserva as exceções dos itens.")
+    insertion_appearance: InsertionAppearance | None = Field(None, description="Regra futura escolhida pelo usuário: ask pergunta a cada inserção; clay/color aplicam a escolha persistente.")
     animation: Animation | None = None
     camera: Camera | None = None
     cameras: list[NamedCamera] | None = Field(default=None, max_length=15)
@@ -254,6 +261,7 @@ class ObjectChanges(SceneData):
     pitch: Angle | None = None
     roll: Angle | None = None
     color: Color | None = None
+    appearance: AppearanceMode | None = Field(None, description="Clay ou Color escolhido pelo usuário. null explícito faz o item seguir a cena; ausência mantém a escolha existente.")
     variant: VehicleVariant | None = None
     rider: BodyKun | None = None
     actor: BodyKun | None = None

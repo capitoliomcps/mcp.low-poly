@@ -4,6 +4,7 @@ import { preloadRiders } from './rider.js';
 import { attachEmptyMonitor } from './empty-monitor.js';
 import { attachPathEditor } from './path-editor.js';
 import { attachProjectPicker } from './project-picker.js';
+import { attachAppearanceControls } from './appearance-controls.js';
 import { version } from '../package.json';
 
 const app = new App({ name: 'Low Poly Director', version });
@@ -49,6 +50,14 @@ const projectPicker = attachProjectPicker({
     notifyDirectionContext();
   },
   onChange: updateControls,
+});
+const appearanceControls = attachAppearanceControls({
+  panel, context: () => ({ project, scene_id: sceneId, base_revision: revision }),
+  call: async (name, args) => structured(await callTool(name, args, 120000)),
+  async onResult(result) {
+    await applyState(result);
+    notifyDirectionContext();
+  },
 });
 const releaseArtwork = attachEmptyMonitor(panel['empty-art']);
 const pathEditor = attachPathEditor({
@@ -109,6 +118,7 @@ function updateControls() {
   panel.scrubber.max = frames;
   panel.dropzone.disabled = !connected || !project || !projectPicker.ready || readingFiles;
   panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting;
+  appearanceControls.refresh(connected);
 }
 
 function resetExport() {
@@ -300,6 +310,7 @@ function setProject(name, pinnedScene) {
   if (pathEditor.active) pathEditor.cancel();
   project = name;
   projectPicker.reset();
+  appearanceControls.reset();
   followScene = pinnedScene;
   scope += 1;
   renderRequest += 1;
@@ -356,6 +367,7 @@ async function callTool(name, args, timeout = 10000) {
 async function applyState(state) {
   if (!state || state.project !== project) return;
   projectPicker.update(state.project_location);
+  appearanceControls.update(state);
   if (Array.isArray(state.references)) {
     const nextReferences = state.references;
     if (JSON.stringify(references) !== JSON.stringify(nextReferences)) {
@@ -516,8 +528,8 @@ async function attachFiles(files) {
 
 function notifyDirectionContext(trajectory) {
   void app.updateModelContext({
-    content: [{ type:'text', text:'Direção do painel. Leia referências com get_low_poly_reference e consulte câmeras e percursos com get_low_poly_trajectory.' }],
-    structuredContent: {project, project_folder:projectPicker.folder, scene_id:sceneId, revision, trajectory,
+    content: [{ type:'text', text:'Direção do painel. Leia referências com get_low_poly_reference, aparências Clay/Color com get_low_poly_appearance e câmeras e percursos com get_low_poly_trajectory.' }],
+    structuredContent: {project, project_folder:projectPicker.folder, appearance:appearanceControls.summary, scene_id:sceneId, revision, trajectory,
       references:[...contextReferences.values()].filter(ref => ref.project === project && (!ref.scene_id || ref.scene_id === sceneId))},
   }, {timeout:4000}).catch(() => {});
 }
@@ -617,6 +629,7 @@ app.onteardown = () => {
   clearTimeout(pollTimer);
   pathEditor.dispose();
   projectPicker.dispose();
+  appearanceControls.dispose();
   releaseView();
   sizeObserver.disconnect();
   releaseArtwork();

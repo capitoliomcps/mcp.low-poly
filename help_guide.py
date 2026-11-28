@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Literal
 
 
-HelpTopic = Literal["start", "environment", "trajectory", "cameras", "export", "updates", "troubleshooting"]
+HelpTopic = Literal["start", "environment", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
 
 _TOPICS = {
     "updates": {
@@ -85,6 +85,24 @@ _TOPICS = {
         ],
         "tools": ["get_low_poly_trajectory", "get_low_poly_scene", "revise_low_poly_scene", "apply_low_poly_path"],
         "next": {"topic": "export", "action": "Peça a imagem ou o clipe quando o plano estiver pronto."},
+    },
+    "appearance": {
+        "title": "Escolher Clay e Color",
+        "summary": "Dirija a aparência da cena e de cada elemento, preservando as cores originais.",
+        "steps": [
+            "No painel Aparência, escolha Clay ou Color para a cena. Elementos que seguem a cena recebem esse modo; escolhas individuais permanecem.",
+            "Escolha um elemento na lista e use Color para destacá-lo em uma cena Clay, ou Clay para neutralizá-lo. Seguir a cena remove a escolha individual.",
+            "A regra inicial de novos elementos é Perguntar ao inserir. Responda Clay ou Color para cada novo item; o rascunho conserva a geometria enquanto aguarda a escolha.",
+            "Tudo Clay ou Tudo Color aplica à cena inteira, remove escolhas individuais e mantém o mesmo modo nas próximas inserções. Para voltar às perguntas, selecione Perguntar ao inserir em Novos elementos.",
+            "Você também pode orientar pelo chat: deixe o cenário em Clay e só o carro em Color. Mudar de aparência preserva geometria, câmera, animação e cores autorais para recuperá-las depois.",
+        ],
+        "examples": [
+            "Deixe a cena em Clay e mantenha a moto em Color.",
+            "Daqui para frente, tudo Color.",
+            "Volte a perguntar Clay ou Color ao inserir cada elemento.",
+        ],
+        "tools": ["get_low_poly_appearance", "set_low_poly_appearance", "resolve_low_poly_appearance"],
+        "next": {"topic": "export", "action": "Confira o resultado no visor e exporte a revisão escolhida."},
     },
     "export": {
         "title": "Exportar uma referência",

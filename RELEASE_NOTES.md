@@ -1,10 +1,11 @@
-# LOW POLY DIRECTOR v0.2.3
+# LOW POLY DIRECTOR v0.3.0
 
-- Escolha da pasta no menu do nome do projeto, antes da primeira cena.
-- Navegação por pastas e locais disponíveis, com prévia do caminho completo antes de começar.
-- Localização persistente por projeto, compartilhada entre conexões do MCP.
-- Cenas, referências e exportações seguem a pasta escolhida; projetos existentes conservam seus arquivos no local atual.
-- Pasta adicional do host disponível no Docker por LOW_POLY_PROJECTS_DIR.
-- Escolha explícita de pasta preservada ao editar o nome de um projeto novo.
+- Aparência Clay ou Color para a cena inteira e para cada elemento, com exceções coloridas em cenários Clay.
+- Painel Aparência com seleção de elemento, modo herdado da cena e regra para novas inserções.
+- Pergunta Clay/Color antes de publicar cada elemento novo, enquanto a regra for Perguntar ao inserir.
+- Rascunhos persistentes conservam a geometria enquanto aguardam a resposta no chat ou no painel.
+- Tudo Clay e Tudo Color aplicam a todos os elementos e às próximas inserções; a regra pode voltar a Perguntar ao inserir.
+- Conversão Clay cobre cenários, malhas, veículos e personagens Body-kun, preservando cores autorais para voltar a Color.
+- PNG e MP4 respeitam as mesmas escolhas do visor. Revisões existentes mantêm sua aparência original.
 
-A versão mantém o botão Exportar MP4, os downloads compatíveis e o fundo escuro do painel.
+A versão preserva a escolha de pastas por projeto, a direção ao vivo e o editor de trajetórias.

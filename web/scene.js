@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { buildCinematicCity, buildScaffolding } from './city.js';
 import { buildRider, buildStandingActor } from './rider.js';
 import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
+import { applyAppearance, neutralColor } from './appearance.js';
 
 const TO_RADIANS = Math.PI / 180;
 const DEFAULT_PALETTE = {
@@ -180,7 +181,7 @@ function coastalVillage(scene, kit, palette, random) {
   }
 }
 
-function lightScene(scene, lighting) {
+function lightScene(scene, lighting, appearance) {
   const styles = {
     clay: { sky: '#b7b5ac', ambient: 1.74, color: '#fff0d7', sun: 2.15, position: [8, -13, 17], fog: 0.01 },
     golden_hour: { sky: '#bfaa9e', ambient: 1.35, color: '#ffd0a0', sun: 2.7, position: [13, -16, 7], fog: 0.013 },
@@ -209,6 +210,15 @@ function lightScene(scene, lighting) {
     const rim = new THREE.DirectionalLight(style.rim, 0.65);
     rim.position.copy(vector([-3, 7, 5]));
     scene.add(rim);
+  }
+  if (appearance === 'clay') {
+    neutralColor(scene.background);
+    neutralColor(scene.fog.color);
+    scene.traverse((object) => {
+      if (!object.isLight) return;
+      neutralColor(object.color);
+      if (object.groundColor) neutralColor(object.groundColor);
+    });
   }
   return { sunlight, offset: vector(style.position) };
 }
@@ -301,19 +311,26 @@ export function buildScene(spec) {
   }
   const random = randomFor(spec.seed ?? 0);
   const kit = makeKit(palette);
-  const { sunlight, offset } = lightScene(scene, spec.lighting);
+  const appearance = spec.appearance ?? 'color';
+  const { sunlight, offset } = lightScene(scene, spec.lighting, appearance);
+  const environment = new THREE.Group();
+  environment.name = 'Cenário';
+  environment.userData.lowPolyEnvironment = true;
+  scene.add(environment);
   if (spec.preset === 'urban_street') {
-    buildCinematicCity(scene, palette, spec.seed ?? 0);
+    buildCinematicCity(environment, palette, spec.seed ?? 0);
   } else if (spec.preset === 'coastal_village') {
-    coastalVillage(scene, kit, palette, random);
+    coastalVillage(environment, kit, palette, random);
   } else {
-    kit.box(scene, palette.terrain, [0, 0, -0.11], [130, 130, 0.2], false);
+    kit.box(environment, palette.terrain, [0, 0, -0.11], [130, 130, 0.2], false);
   }
+  applyAppearance(environment, appearance);
 
   const objects = [];
   const animated = [];
   for (const entry of spec.objects ?? []) {
     const object = kit.place(scene, entry);
+    applyAppearance(object, entry.appearance ?? appearance);
     objects.push(object);
     const pathKey = entry.id === 'camera' ? 'object:camera' : entry.id;
     let groundTrack = Object.hasOwn(spec.ground_paths ?? {}, pathKey) ? spec.ground_paths[pathKey].keyframes : undefined;

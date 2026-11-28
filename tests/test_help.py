@@ -26,7 +26,7 @@ class HelpProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(tool.annotations.read_only_hint)
                 self.assertFalse(tool.annotations.open_world_hint)
                 self.assertNotIn("required", tool.input_schema)
-                for topic in ("start", "environment", "trajectory", "cameras", "export", "troubleshooting"):
+                for topic in ("start", "environment", "trajectory", "cameras", "appearance", "export", "troubleshooting"):
                     result = await client.call_tool("get_low_poly_help", {"topic": topic})
                     self.assertFalse(result.is_error, result.content)
                     content = result.structured_content

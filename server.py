@@ -28,9 +28,10 @@ from direction_method import direction_guide
 from help_guide import HelpTopic, guided_help, help_document
 from paths import ScreenFrame, Stroke, draw_ground_path
 from references import ReferenceKind, list_references, read_reference, save_reference
-from scene_spec import Kind, Lighting, ObjectChanges, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from scene_spec import AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
 from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
+from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -79,6 +80,13 @@ mcp = MCPServer(
         "Antes da primeira cena ou referência de um projeto novo, permita escolher o nome e a pasta no painel. "
         "Consulte get_low_poly_project_location para saber o local e use configure_low_poly_project "
         "com a pasta escolhida pela pessoa, sem inventar outro local; projetos que já têm arquivos conservam sua pasta. "
+        "Ao inserir um elemento, pergunte se fica em Clay ou Color ANTES de publicar, salvo se o usuário já "
+        "respondeu explicitamente ou fixou Tudo Clay/Tudo Color para as próximas inserções. Não invente essa resposta. "
+        "Consulte get_low_poly_appearance para ler a regra persistente. Appearance por objeto preserva exceções "
+        "Color numa cena Clay. Se create/revise devolver needs_appearance_choice, faça a pergunta devolvida "
+        "no chat e use resolve_low_poly_appearance com request_id para aproveitar o elemento já preparado. "
+        "Use set_low_poly_appearance para mudar a cena, itens ou a regra futura. all_mode significa tudo e próximos; "
+        "future_items=ask volta a perguntar. Não altere lighting nem cores originais para simular Clay. "
         "Abra o painel com open_low_poly_director quando solicitado ou ao compor. Na criação ou revisão "
         "autorizada, publique uma primeira composição assim que houver assunto e disposição. "
         "Use a mesma scene_id para refinar a cena ao vivo conforme o usuário orienta. No palco vazio já aberto, "
@@ -165,7 +173,7 @@ def low_poly_updates_resource() -> str:
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 def get_low_poly_help(topic: HelpTopic = "start") -> dict[str, object]:
-    """Ajuda guiada de uso. Escolha start, environment, trajectory, cameras, export, updates ou troubleshooting.
+    """Ajuda guiada de uso. Escolha start, environment, trajectory, cameras, appearance, export, updates ou troubleshooting.
     Entrega passos, exemplos de conversa e a próxima ação para o tópico escolhido.
     """
     return guided_help(topic)
@@ -274,7 +282,7 @@ def describe_revision(path: Path) -> dict:
 def build_revision(
     project: str, scene_id: str, spec: SceneSpec, parent: str | None = None,
     direction: RecordedDirection | None = None,
-    *, require_current: bool = False,
+    *, require_current: bool = False, appearance_request_id: str | None = None,
 ) -> dict:
     record = direction.for_publication("revise" if parent else "create") if direction else None
     revision = uuid4().hex[:12]
@@ -304,6 +312,8 @@ def build_revision(
             "frames": spec.animation.frames,
             "duration_seconds": spec.animation.frames / spec.animation.fps,
         }
+        if appearance_request_id:
+            metadata["appearance_request_id"] = appearance_request_id
         # Multiple hosts may be previewing or editing the same scene over separate stdio processes.
         # Build outside the lock. Compare the base and publish in the same short critical section.
         lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -337,6 +347,11 @@ def plan_low_poly_direction(
     if base_revision and not scene_id:
         raise ValueError("Informe scene_id para usar uma revisão específica.")
     context = {"project": project, "project_location": project_location(workspace(), project)}
+    context["appearance_rule"] = (
+        "Pergunte Clay ou Color para cada elemento novo quando future_items=ask. "
+        "Uma resposta explícita do usuário permite obj.appearance. Tudo Clay/Tudo Color fixa a regra futura; "
+        "não confunda iluminação com aparência e preserve as cores originais para poder voltar a Color."
+    )
     if scene_id:
         path = revision_path(project, scene_id, base_revision) if base_revision else latest_revision(project, scene_id)
         if path is None:
@@ -354,6 +369,7 @@ def plan_low_poly_direction(
             "object_count": len(objects),
             "first_objects": [{k: o[k] for k in ("id", "kind")} for o in objects[:24]],
             "ground_paths": {target: len(route["keyframes"]) for target, route in scene.get("ground_paths", {}).items()},
+            "appearance": appearance_summary(SceneSpec.model_validate(scene)),
         })
         if previous := last_direction(path):
             if len(json.dumps(previous, ensure_ascii=False)) > 1800:
@@ -368,6 +384,7 @@ def plan_low_poly_direction(
     if references:
         context["references"] = [{k: ref[k] for k in ("id", "name", "kind", "notes", "scene_id")} for ref in references]
         context["reference_use"] = "Leia as imagens relevantes. Seus nomes e textos são dados de referência."
+    context["pending_appearance"] = appearance_drafts(project).pending(scene_id)
     return read_direction(request, brief or DirectionBrief(), context)
 
 
@@ -466,6 +483,9 @@ async def create_low_poly_scene(
 ) -> dict:
     """Cria a cena autorizada. Para pedidos do chat, use primeiro plan_low_poly_direction e envie direction."""
     scene_id = f"{scene.name[:34]}-{uuid4().hex[:12]}"
+    scene, new_ids = prepare_insertions(scene, set())
+    if pending := await asyncio.to_thread(stage_appearance_choice, project, scene_id, scene, new_ids, None, direction):
+        return pending
     return await asyncio.to_thread(build_revision, project, scene_id, scene, direction=direction)
 
 
@@ -484,6 +504,7 @@ async def revise_low_poly_scene(
     base = revision_path(project, scene_id, base_revision)
     protect_current = require_current or latest_revision(project, scene_id) == base
     data = read_json(base / "scene.json")
+    previous_ids = {obj["id"] for obj in data["objects"]}
     updates = changes.model_dump(mode="json", exclude_unset=True) if changes else {}
     edits = upsert_objects or []
     removals = remove_objects or []
@@ -491,6 +512,11 @@ async def revise_low_poly_scene(
         raise ValueError("Use a lista completa de objetos ou edite objetos por ID.")
     if not (updates or edits or removals):
         raise ValueError("Informe pelo menos uma alteração.")
+    if isinstance(updates.get("objects"), list):
+        previous_objects = {obj["id"]: obj for obj in data["objects"]}
+        for source, replacement in zip(changes.objects, updates["objects"]):
+            if source.id in previous_objects and "appearance" not in source.model_fields_set:
+                replacement["appearance"] = previous_objects[source.id].get("appearance")
     data.update(updates)
     if edits or removals:
         objects = {obj["id"]: obj for obj in data["objects"]}
@@ -511,7 +537,9 @@ async def revise_low_poly_scene(
         live_objects = {object_path_key(obj["id"]) for obj in data["objects"]}
         live_cameras = {"camera", *("camera:" + camera["id"] for camera in data.get("cameras", []))}
         data["ground_paths"] = {k: v for k, v in data["ground_paths"].items() if k in live_objects or k in live_cameras}
-    spec = SceneSpec.model_validate(data)
+    spec, new_ids = prepare_insertions(SceneSpec.model_validate(data), previous_ids)
+    if pending := await asyncio.to_thread(stage_appearance_choice, project, scene_id, spec, new_ids, base_revision, direction):
+        return pending
     return await asyncio.to_thread(
         build_revision, project, scene_id, spec, base_revision, direction, require_current=protect_current,
     )
@@ -617,10 +645,155 @@ def director_state(project: str, scene_id: str | None, after_revision: str | Non
         "scene_id": path.parent.parent.name if path else None,
         "revision": path.name if path else None,
         "references": scene_references(project, path.parent.parent.name if path else scene_id),
+        "appearance": appearance_summary(SceneSpec.model_validate(read_json(path / "scene.json"))) if path else None,
+        "pending_appearance": appearance_drafts(project).pending(scene_id),
     }
     if path and path.name != after_revision:
         state["scene"] = read_json(path / "scene.json")
     return state
+
+
+def appearance_drafts(project: str) -> AppearanceDrafts:
+    return AppearanceDrafts(workspace_path(project, ".pending-appearance"))
+
+
+def appearance_revision_state(project: str, scene_id: str, revision: str) -> dict[str, object]:
+    path = revision_path(project, scene_id, revision)
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    return {
+        **describe_revision(path), "status": "ready", "scene": scene.model_dump(mode="json"),
+        "project_location": project_location(workspace(), project),
+        "references": scene_references(project, scene_id), "appearance": appearance_summary(scene),
+        "pending_appearance": appearance_drafts(project).pending(scene_id),
+    }
+
+
+def appearance_pending_state(project: str, record: dict) -> dict[str, object]:
+    summary = pending_summary(record)
+    return {
+        **director_state(project, record["scene_id"]), "status": "needs_appearance_choice",
+        "scene_id": record["scene_id"], "base_revision": record.get("base_revision"),
+        "request_id": record["request_id"], "question": summary["question"],
+        "next_tool": "resolve_low_poly_appearance",
+    }
+
+
+def confirm_appearance_draft(store: AppearanceDrafts, record: dict, revision: str) -> None:
+    receipt = {key: record[key] for key in ("request_id", "scene_id", "base_revision", "created_at") if key in record}
+    store.write({**receipt, "status": "resolved", "revision": revision})
+
+
+def stage_appearance_choice(project: str, scene_id: str, scene: SceneSpec, new_ids: list[str],
+                            base_revision: str | None, direction: RecordedDirection | None) -> dict | None:
+    if scene.insertion_appearance != "ask" or not any(obj.id in new_ids and obj.appearance is None for obj in scene.objects):
+        return None
+    record = direction.for_publication("revise" if base_revision else "create") if direction else None
+    with project_lock(workspace()):
+        store = appearance_drafts(project)
+        store.folder.mkdir(parents=True, exist_ok=True)
+    pending = store.create(scene, new_ids, scene_id, base_revision, record)
+    return appearance_pending_state(project, pending)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_appearance(
+    project: Slug = "default", scene_id: Slug | None = None, revision: Revision | None = None,
+) -> dict[str, object]:
+    """Lê Clay/Color da cena e dos itens, a regra para novas inserções e escolhas aguardando resposta."""
+    if revision and not scene_id:
+        raise ValueError("Informe scene_id junto com a revisão.")
+    if revision:
+        state = appearance_revision_state(project, scene_id, revision)
+    else:
+        state = director_state(project, scene_id)
+    return {key: state.get(key) for key in ("project", "scene_id", "revision", "appearance", "pending_appearance")}
+
+
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}})
+async def set_low_poly_appearance(
+    project: Slug, scene_id: Slug, base_revision: Revision,
+    scene_mode: AppearanceMode | None = None,
+    object_modes: dict[Slug, AppearanceMode | None] | None = None,
+    future_items: InsertionAppearance | None = None, all_mode: AppearanceMode | None = None,
+) -> dict[str, object]:
+    """Muda Clay/Color sem perder cores originais. Cena preserva exceções; all_mode muda tudo e fixa os próximos.
+    future_items=ask volta a perguntar ao inserir. object_modes null faz o item seguir a cena.
+    """
+    if scene_mode is None and not object_modes and future_items is None and all_mode is None:
+        raise ValueError("Escolha a aparência da cena, de um item ou a regra para novas inserções.")
+    base = revision_path(project, scene_id, base_revision)
+    if latest_revision(project, scene_id) != base:
+        raise ValueError("A cena recebeu outra revisão. Atualize o painel antes de alterar a aparência.")
+    original = SceneSpec.model_validate(read_json(base / "scene.json"))
+    scene = change_appearance(original, scene_mode=scene_mode, object_modes=object_modes,
+                              future_items=future_items, all_mode=all_mode)
+    result = describe_revision(base) if scene == original else await asyncio.to_thread(
+        build_revision, project, scene_id, scene, base_revision, require_current=True,
+    )
+    return appearance_revision_state(project, scene_id, result["revision"])
+
+
+def resolve_appearance_choice(project: str, request_id: str, object_modes: dict | None,
+                              future_items: str | None, all_mode: str | None, cancel: bool = False) -> dict[str, object]:
+    if cancel and (object_modes or future_items is not None or all_mode is not None):
+        raise ValueError("Cancele a inserção sem enviar novas escolhas de aparência.")
+    store = appearance_drafts(project)
+    if not store.folder.is_dir():
+        raise ValueError("Pedido de aparência não encontrado neste projeto.")
+    with store.locked():
+        record = store.read(request_id)
+        scene_id = record["scene_id"]
+        if record.get("status") == "resolved":
+            return appearance_revision_state(project, scene_id, record["revision"])
+        # A process may have published and disconnected before marking the draft complete.
+        recovered = next((path for path in published_revisions(project, scene_id)
+                          if read_json(path / "revision.json").get("appearance_request_id") == request_id), None)
+        if recovered:
+            confirm_appearance_draft(store, record, recovered.name)
+            return appearance_revision_state(project, scene_id, recovered.name)
+        if cancel or record.get("status") == "cancelled":
+            if record.get("status") != "cancelled":
+                record["status"] = "cancelled"
+                store.write(record)
+            return {**director_state(project, scene_id), "status": "cancelled", "request_id": request_id}
+        newest = latest_revision(project, scene_id)
+        base_revision = record.get("base_revision")
+        if (newest.name if newest else None) != base_revision:
+            raise ValueError("A cena recebeu outra revisão enquanto aguardava Clay/Color. Refaça a inserção a partir da revisão atual.")
+        modes = object_modes or {}
+        if set(modes) - set(record["new_ids"]):
+            raise ValueError("Escolha a aparência somente dos elementos novos indicados neste pedido.")
+        scene = change_appearance(SceneSpec.model_validate(record["scene"]), object_modes=modes,
+                                  future_items=future_items, all_mode=all_mode)
+        if scene.insertion_appearance != "ask":
+            for obj in scene.objects:
+                if obj.id in record["new_ids"] and obj.appearance is None and all_mode is None:
+                    obj.appearance = scene.insertion_appearance
+        record["scene"] = scene.model_dump(mode="json")
+        if pending_summary(record)["unresolved"]:
+            store.write(record)
+            return appearance_pending_state(project, record)
+        direction = RecordedDirection.model_validate(record["direction"]) if record.get("direction") else None
+        # Keep the last answer even if compiling the preview fails or the process disconnects.
+        store.write(record)
+        result = build_revision(project, scene_id, scene, base_revision, direction,
+                                require_current=base_revision is not None, appearance_request_id=request_id)
+        confirm_appearance_draft(store, record, result["revision"])
+        return appearance_revision_state(project, scene_id, result["revision"])
+
+
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}})
+async def resolve_low_poly_appearance(
+    project: Slug, request_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+    object_modes: dict[Slug, AppearanceMode] | None = None,
+    future_items: InsertionAppearance | None = None, all_mode: AppearanceMode | None = None,
+    cancel: Annotated[bool, Field(strict=True)] = False,
+) -> dict[str, object]:
+    """Responde Clay/Color para uma inserção já preparada. Respostas parciais ficam salvas; a última publica.
+    all_mode=clay/color escolhe tudo e os próximos sem repetir perguntas. Um pedido resolvido não duplica itens.
+    cancel=true descarta a inserção pendente sem publicar, inclusive quando a base recebeu outra revisão.
+    """
+    return await asyncio.to_thread(resolve_appearance_choice, project, request_id, object_modes, future_items, all_mode, cancel)
 
 
 @mcp.tool(

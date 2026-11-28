@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.2.3** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.3.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -9,6 +9,8 @@ MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em u
 Com o MCP cadastrado, peça **“Abra o LOW POLY DIRECTOR”** para ver o projeto na lateral. Você pode discutir uma ideia, pedir um plano ou mandar compor a cena. Ao autorizar a criação, o modelo publica a primeira composição assim que a intenção e a disposição dos elementos estiverem claras. Continue orientando pelo chat para ajustar ambiente, formas, câmera e ação na mesma cena. Cada revisão aparece no painel, que consulta o projeto a cada segundo. Use a barra de tempo para conferir o movimento enquanto trabalha.
 
 Clique no nome do projeto para escolher o nome e **onde salvar** antes da primeira cena. Use **Escolher pasta**, navegue até o local desejado e confirme **Usar esta pasta**. O painel mostra o caminho completo da pasta que será criada. Cenas, referências e exportações ficam juntas nesse local. Projetos existentes conservam sua pasta.
+
+Em **Aparência**, escolha **Clay** ou **Color** para a cena e para cada elemento. Uma cena em Clay pode manter objetos selecionados em Color. A regra inicial é **Perguntar ao inserir**: cada novo elemento aguarda sua escolha, pelo chat ou pelo painel, antes de aparecer. **Tudo Clay** ou **Tudo Color** aplica à cena inteira e mantém a regra nas próximas inserções. As cores originais ficam salvas para alternar os modos sem reconstruir a modelagem. A aparência funciona com qualquer iluminação e também é respeitada nos PNGs e MP4s.
 
 O painel está registrado como aba da conversa nos clientes que oferecem a extensão de painéis MCP. Na instalação do Codex com o recurso experimental, `codex features enable enable_mcp_apps` habilita o suporte. O cliente decide como posicionar a tela e quando carregar uma configuração nova. A aba **LOW POLY DIRECTOR** pode ser aberta também no seletor de painéis da conversa, quando o cliente oferece esse acesso. [Documentação dos painéis da conversa](https://developers.openai.com/plugins/build/extensions).
 
@@ -90,7 +92,7 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 
 | Ferramenta | Finalidade |
 | --- | --- |
-| `get_low_poly_help` | Oferece ajuda guiada sobre início, ambiente, trajetória, câmeras, exportação e problemas. |
+| `get_low_poly_help` | Oferece ajuda guiada sobre início, ambiente, trajetória, câmeras, Clay/Color, exportação e problemas. |
 | `get_low_poly_status` | Confere versão, dependências e acesso à pasta de cenas e apresenta correções. |
 | `check_low_poly_updates` | Compara a versão instalada com a última release estável. Use `force=true` para consultar novamente. |
 | `get_low_poly_update_notes` | Entrega as notas da versão instalada ou da release disponível. |
@@ -105,6 +107,9 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `get_low_poly_reference` | Entrega o rascunho como imagem para o agente inspecionar. |
 | `get_low_poly_trajectory` | Consulta as câmeras, a câmera ativa, os percursos e as referências de Trajetória. |
 | `apply_low_poly_path` | Aplica um percurso desenhado à câmera, personagem ou objeto da revisão indicada. |
+| `get_low_poly_appearance` | Consulta a aparência da cena, as escolhas individuais, a regra de novas inserções e os itens aguardando resposta. |
+| `set_low_poly_appearance` | Altera a cena, elementos por ID ou a regra Clay/Color, protegendo a revisão atual. |
+| `resolve_low_poly_appearance` | Responde às escolhas pendentes e publica o rascunho pronto sem gerar os objetos novamente. |
 | `export_low_poly_scene` | Gera o MP4 e seu primeiro quadro. Use `video=false` para apenas o PNG. |
 
 O projeto é um identificador informado na conversa e visto no painel. Cada revisão vive em `<pasta-do-projeto>/<cena>/revisions/<revisão>/`. O local padrão continua sendo `output/<projeto>`. O exportador reaproveita saídas concluídas da mesma revisão. O registro `.projects.json` na pasta de trabalho mantém a localização dos projetos entre conexões.
