@@ -30,7 +30,7 @@ from help_guide import HelpTopic, guided_help, help_document
 from paths import Handles, Looks, ScreenFrame, Stroke, draw_ground_path, segment_lengths, source_frame
 from trajectories import LIMIT as TRAJECTORY_LIMIT, EntryId, EntryName, TrajectoryStore
 from references import ReferenceKind, list_references, read_reference, save_reference
-from scene_spec import GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from scene_spec import DepthSettings, GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
 from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
 from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
@@ -102,6 +102,12 @@ mcp = MCPServer(
         "Use generate_low_poly_architecture para executar os parâmetros resolvidos. Mesma receita, versão e semente "
         "geram os mesmos volumes e fachadas. Consulte get_low_poly_architecture antes de refinar uma receita existente. "
         "Implantação, recuos, alturas, ritmo de fachada e cobertura vêm antes de pessoas e veículos. "
+        "Novas receitas architecture/2 usam paredes espessas, interiores vazios, vãos recortados, vidro recuado e relevos sólidos. "
+        "Não simule profundidade por cor, sombra pintada ou planos coplanares. Declare medidas e suposições; "
+        "confira frente, lateral e oblíqua em Color, Clay e profundidade antes de aprovar a arquitetura. "
+        "Use export_low_poly_depth para guardar evidência geométrica com faixa métrica fixa na animação e PNG de 16 bits. "
+        "Profundidade não certifica fidelidade à referência; preserve as proporções observadas. Receitas architecture/1 "
+        "permanecem legacy até uma migração explícita. Inspeção Clay/Profundidade não muda a aparência autoral. "
         "A revisão estrutural não certifica fidelidade à foto: inspecione a prévia e corrija as proporções relevantes. "
         "Depois da arquitetura, para multidões use plan_low_poly_crowd e generate_low_poly_crowd. Informe quantidade "
         "ou densidade, corredores, sentidos, velocidades, afastamentos, obstáculos e semente. Sem corredores "
@@ -352,6 +358,28 @@ def describe_revision(path: Path) -> dict:
     ):
         if file.is_file():
             result["artifacts"][key] = artifact(file)
+    index = path / "depth" / "latest.json"
+    if index.is_file():
+        if index != index.resolve():
+            raise ValueError("O caminho de profundidade contém um vínculo simbólico.")
+        try:
+            variant = read_json(index)["variant"]
+            if not isinstance(variant, str) or not re.fullmatch(r"[0-9a-f]{24}", variant):
+                raise KeyError("variant")
+        except (json.JSONDecodeError, KeyError, TypeError):
+            result["depth_warning"] = "Índice de profundidade incompleto. Exporte novamente para reconstruí-lo."
+        else:
+            files = depth_files(path, variant)
+            try:
+                depth_metadata = read_json(files["depth_metadata"])
+                valid = depth_cache_valid(path, variant, depth_metadata["source"])
+            except (KeyError, json.JSONDecodeError, TypeError, FileNotFoundError):
+                valid = False
+            if valid:
+                result["artifacts"].update({key: artifact(file) for key, file in files.items()})
+                result["depth_metadata"] = depth_metadata
+            else:
+                result["depth_warning"] = "Exportação de profundidade incompleta. Exporte novamente para reconstruí-la."
     return result
 
 
@@ -396,6 +424,12 @@ def build_revision(
                 run_node("render.mjs", "--input", str(stage / "scene.html"), "--out", str(stage / "preview"), timeout=120)
             except RuntimeError as exc:
                 preview_error = str(exc).splitlines()[0][:240]
+        depth_error = None
+        if capture_preview and spec.architecture and spec.architecture.parameters.facade_mode == "volumetric":
+            try:
+                render_depth_revision(stage, spec, spec.depth or DepthSettings(), False, 1)
+            except (RuntimeError, ValueError) as exc:
+                depth_error = "Prévia de profundidade indisponível: " + str(exc).splitlines()[0][:240]
         inspection_file = stage / "preview" / "inspection.json"
         inspection = read_json(inspection_file) if inspection_file.is_file() else None
         review = visual_review(spec, direction.request if direction else None,
@@ -403,6 +437,9 @@ def build_revision(
         if preview_error:
             review["status"] = "review"
             review["warnings"].append("A captura da prévia falhou; confira o navegador de renderização: " + preview_error)
+        if depth_error:
+            review["status"] = "review"
+            review["warnings"].append(depth_error)
         if spec.choreography:
             choreography_report = audit_choreography_revision(stage, spec, capture=capture_preview)
             review["choreography"] = choreography_report
@@ -567,6 +604,9 @@ def get_low_poly_capabilities() -> dict:
     return {
         "creative_direction": direction_guide(),
         "architecture_method": architecture_method(),
+        "depth": {"settings": DepthSettings.model_json_schema(), "tool": "export_low_poly_depth",
+                  "encoding": "linear-view-z-uint16", "near_is_white": True,
+                  "note": "Faixa fixa por animação; PNG 16 bits para dados, PNG/MP4 8 bits para prévia. Não é distância radial nem Clay."},
         "asset_rules": asset_method(),
         "crowd_parameters": CrowdParameters.model_json_schema(),
         "choreography_method": choreography_method(),
@@ -832,7 +872,7 @@ async def generate_low_poly_architecture(
     name: Slug = "arquitetura-dirigida", appearance: AppearanceMode | None = None,
     scene_id: Slug | None = None, base_revision: Revision | None = None, update_camera: bool = False,
 ) -> dict[str, object]:
-    """Gera implantação, volumes, recuos, coberturas e fachadas pelo método architecture/1, com prévia e receita
+    """Gera implantação, volumes, recuos, coberturas e fachadas pelo método architecture/2, com prévia e receita
     guardadas na cena. Só use quando o usuário pedir criar/alterar arquitetura. Para foto, envie observações visuais.
     Repetir parâmetros+semente reproduz a geometria. Em revisão, leia get_low_poly_architecture e envie a receita
     ajustada: só os objetos daquela receita são regenerados; câmera/movimentos/outros elementos são preservados.
@@ -1860,6 +1900,176 @@ def remove_low_poly_trajectory(
         raise ValueError("Cena não encontrada neste projeto. Consulte list_low_poly_scenes.")
     TrajectoryStore(latest.parent.parent).remove(entry_id, base_version)
     return saved_list(project, scene_id)
+
+
+DEPTH_NAMES = {"depth_preview": "depth.png", "depth_16": "depth-16.png", "depth_metadata": "depth.json", "depth_video": "depth.mp4"}
+
+
+def depth_files(path: Path, variant: str) -> dict[str, Path]:
+    if not re.fullmatch(r"[0-9a-f]{24}", variant):
+        raise ValueError("Identificador de exportação de profundidade inválido.")
+    directory = path / "depth" / variant
+    if directory != directory.resolve():
+        raise ValueError("O caminho de profundidade contém um vínculo simbólico.")
+    files = {}
+    for key, name in DEPTH_NAMES.items():
+        file = directory / name
+        if file != file.resolve():
+            raise ValueError("O arquivo de profundidade contém um vínculo simbólico.")
+        if file.is_file():
+            files[key] = file
+    return files
+
+
+def depth_engine_hash() -> str:
+    files = [APP_DIR / "scripts" / name for name in ("build-preview.mjs", "render-depth.mjs")]
+    files += [APP_DIR / "package-lock.json"]
+    files += sorted(file for file in (APP_DIR / "web").rglob("*") if file.suffix in {".js", ".glb"})
+    digest = hashlib.sha256()
+    for file in files:
+        digest.update(str(file.relative_to(APP_DIR)).encode())
+        digest.update(file.read_bytes())
+    return digest.hexdigest()
+
+
+def depth_cache_valid(path: Path, variant: str, provenance: dict) -> bool:
+    files = depth_files(path, variant)
+    try:
+        expected = {"depth_preview", "depth_16", "depth_metadata"} | ({"depth_video"} if provenance["video"] else set())
+        if not expected <= files.keys():
+            return False
+        metadata = read_json(files["depth_metadata"])
+        if metadata.get("source") != provenance:
+            return False
+        return all(files[key].stat().st_size > 0 and hashlib.sha256(files[key].read_bytes()).hexdigest() == metadata["file_sha256"][key]
+                   for key in expected - {"depth_metadata"})
+    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        return False
+
+
+def render_depth_revision(path: Path, scene: SceneSpec, settings: DepthSettings, video: bool, frame: int) -> dict:
+    if type(frame) is not int or not 1 <= frame <= scene.animation.frames:
+        raise ValueError("Escolha um quadro existente nesta revisão.")
+    if video and frame != 1:
+        raise ValueError("Vídeo de profundidade usa a animação inteira e o quadro 1 como prévia. Use video=false para outro quadro.")
+    provenance = {"version": "depth-export/1", "scene_sha256": hashlib.sha256((path / "scene.json").read_bytes()).hexdigest(),
+                  "engine_sha256": depth_engine_hash(), "settings": settings.model_dump(mode="json"), "video": video, "frame": frame}
+    variant = hashlib.sha256(json.dumps(provenance, sort_keys=True).encode()).hexdigest()[:24]
+    destination = path / "depth"
+    if destination != destination.resolve():
+        raise ValueError("O caminho de profundidade contém um vínculo simbólico.")
+    destination.mkdir(exist_ok=True)
+    expected = {"depth_preview", "depth_16", "depth_metadata"} | ({"depth_video"} if video else set())
+    files = depth_files(path, variant)
+    if not depth_cache_valid(path, variant, provenance):
+        with tempfile.TemporaryDirectory(prefix=".depth-", dir=path) as temporary:
+            stage = Path(temporary)
+            # Historical viewers lack depth hooks: rebuild from the immutable specification, never overwrite them.
+            run_node("build-preview.mjs", "--spec", str(path / "scene.json"), "--out", str(stage), timeout=90)
+            output = stage / "render"
+            arguments = ["--input", str(stage / "scene.html"), "--out", str(output), "--frame", str(frame),
+                         "--near", str(settings.near), "--far", str(settings.far), "--glass", settings.glass]
+            arguments.append("--invert" if settings.invert else "--no-invert")
+            if video:
+                arguments.append("--video")
+            run_node("render-depth.mjs", *arguments, timeout=int(os.environ.get("LOW_POLY_RENDER_TIMEOUT_SECONDS", "900")))
+            if any(not (output / DEPTH_NAMES[key]).is_file() or not (output / DEPTH_NAMES[key]).stat().st_size for key in expected):
+                raise RuntimeError("A captura de profundidade terminou com arquivos faltando.")
+            metadata = read_json(output / "depth.json")
+            if metadata.get("bit_depth") != 16 or metadata.get("encoding") != "linear-view-z-uint16":
+                raise RuntimeError("A captura não confirmou o mapa geométrico de 16 bits.")
+            expected_metadata = {**settings.model_dump(mode="json"), "width": scene.width, "height": scene.height, "frame": frame}
+            if any(metadata.get(key) != value for key, value in expected_metadata.items()):
+                raise RuntimeError("A captura não confirmou a faixa, o quadro e os parâmetros solicitados.")
+            header = (output / "depth-16.png").read_bytes()[:26]
+            if (header[:8] != b"\x89PNG\r\n\x1a\n" or header[24:] != bytes([16, 0])
+                    or int.from_bytes(header[16:20], "big") != scene.width or int.from_bytes(header[20:24], "big") != scene.height):
+                raise RuntimeError("O arquivo de dados precisa ser um PNG cinza de 16 bits nas dimensões da cena.")
+            metadata["source"] = provenance
+            metadata["file_sha256"] = {key: hashlib.sha256((output / DEPTH_NAMES[key]).read_bytes()).hexdigest()
+                                       for key in expected - {"depth_metadata"}}
+            metadata["inspection"] = "Dados da geometria visível; fidelidade à referência e qualidade da arquitetura exigem inspeção visual."
+            write_json(output / "depth.json", metadata)
+            lock = os.open(destination, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not depth_cache_valid(path, variant, provenance):
+                    backup = stage / "replaced"
+                    if (destination / variant).exists():
+                        (destination / variant).rename(backup)
+                    try:
+                        output.rename(destination / variant)
+                    except OSError:
+                        if backup.exists():
+                            backup.rename(destination / variant)
+                        raise
+            finally:
+                os.close(lock)
+    index = destination / "latest.json"
+    if index != index.resolve():
+        raise ValueError("O índice de profundidade contém um vínculo simbólico.")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".latest-", dir=destination, delete=False) as handle:
+        json.dump({"variant": variant}, handle)
+        pending = Path(handle.name)
+    try:
+        pending.replace(index)
+    finally:
+        pending.unlink(missing_ok=True)
+    return {"variant": variant, "depth_metadata": read_json(destination / variant / "depth.json")}
+
+
+def exported_depth_file(project: str, scene_id: str, revision: str, variant: str, name: str) -> Path:
+    project = TypeAdapter(Slug).validate_python(project)
+    scene_id = TypeAdapter(Slug).validate_python(scene_id)
+    revision = TypeAdapter(Revision).validate_python(revision)
+    if name not in DEPTH_NAMES.values():
+        raise ValueError("Arquivo de profundidade não reconhecido.")
+    files = depth_files(revision_path(project, scene_id, revision), variant)
+    file = next((file for file in files.values() if file.name == name), None)
+    if file is None:
+        raise ValueError("Este arquivo de profundidade ainda não foi exportado.")
+    return file
+
+
+@mcp.resource("low-poly://depth/{project}/{scene_id}/{revision}/{variant}/depth-16.png", mime_type="image/png")
+def read_depth_16(project: Slug, scene_id: Slug, revision: Revision, variant: str) -> bytes:
+    return exported_depth_file(project, scene_id, revision, variant, "depth-16.png").read_bytes()
+
+
+@mcp.resource("low-poly://depth/{project}/{scene_id}/{revision}/{variant}/depth.png", mime_type="image/png")
+def read_depth_preview(project: Slug, scene_id: Slug, revision: Revision, variant: str) -> bytes:
+    return exported_depth_file(project, scene_id, revision, variant, "depth.png").read_bytes()
+
+
+@mcp.resource("low-poly://depth/{project}/{scene_id}/{revision}/{variant}/depth.mp4", mime_type="video/mp4")
+def read_depth_video(project: Slug, scene_id: Slug, revision: Revision, variant: str) -> bytes:
+    return exported_depth_file(project, scene_id, revision, variant, "depth.mp4").read_bytes()
+
+
+@mcp.tool(title="Exportar profundidade", meta={"ui": {"visibility": ["model", "app"]}})
+async def export_low_poly_depth(
+    scene_id: Slug, revision: Revision, project: Slug = "default", video: bool = False,
+    frame: Annotated[int, Field(ge=1, le=1800, strict=True)] = 1,
+    near: Annotated[float, Field(ge=.06, lt=210)] | None = None,
+    far: Annotated[float, Field(gt=.06, le=210)] | None = None,
+    invert: bool | None = None, glass: Literal["surface", "ignore"] | None = None,
+) -> dict:
+    """Exporta a profundidade geométrica da câmera ativa sem alterar a revisão ou a aparência.
+    PNG 16 bits preserva dados lineares de Z na câmera; PNG/MP4 8 bits são prévias. Perto é branco salvo invert.
+    near/far em metros usam uma faixa fixa por animação (clipping 0,06–210 m). glass=ignore ignora somente
+    malhas explicitamente marcadas depth_role=glass; não adivinha vidro por cor. Use frente/lateral/oblíqua
+    para conferir volumes; o mapa sozinho não aprova fidelidade. Video exige frame=1 e exporta o clipe inteiro."""
+    path = revision_path(project, scene_id, revision)
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    data = (scene.depth or DepthSettings()).model_dump(mode="json")
+    data.update({key: value for key, value in {"near": near, "far": far, "invert": invert, "glass": glass}.items() if value is not None})
+    result = await asyncio.to_thread(render_depth_revision, path, scene, DepthSettings.model_validate(data), video, frame)
+    files = depth_files(path, result["variant"])
+    file = files["depth_video" if video else "depth_16"]
+    return {"project": project, "scene_id": scene_id, "revision": revision, **result,
+            "artifacts": {key: artifact(value) for key, value in files.items()},
+            "download": {"uri": f"low-poly://depth/{project}/{scene_id}/{revision}/{result['variant']}/{file.name}",
+                         "name": f"{scene_id}-{revision}-{file.name}", "mimeType": "video/mp4" if video else "image/png", "size": file.stat().st_size}}
 
 
 def render_revision(path: Path, video: bool) -> dict:

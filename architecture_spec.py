@@ -21,9 +21,16 @@ class ArchitecturalVolume(ArchitectureData):
     style: Style = "masonry"
     roof: Literal["flat", "gable"] = "flat"
     setbacks: Annotated[int, Field(ge=0, le=4, strict=True)] = 1
+    entrance_side: Literal["front", "left", "back", "right"] = "front"
 
 
 class ArchitectureParameters(ArchitectureData):
+    facade_mode: Literal["volumetric", "legacy"] = "volumetric"
+    wall_thickness: Annotated[float, Field(ge=.08, le=1)] = .24
+    reveal_depth: Annotated[float, Field(ge=.04, le=.9)] = .16
+    frame_width: Annotated[float, Field(ge=.03, le=.2)] = .07
+    door_state: Literal["closed", "open"] = "closed"
+    window_glass: Literal["recessed", "absent"] = "recessed"
     seed: Annotated[int, Field(ge=0, le=4294967295, strict=True)] = 1
     layout: Literal["street", "courtyard", "custom"] = "street"
     style: Style = "masonry"
@@ -52,6 +59,15 @@ class ArchitectureParameters(ArchitectureData):
 
     @model_validator(mode="after")
     def coherent(self):
+        if self.facade_mode=="volumetric":
+            if self.reveal_depth>=self.wall_thickness:
+                raise ValueError("O recuo do vidro precisa ser menor que a espessura da parede.")
+            volumes=[*self.volumes,*self.landmarks]
+            if any(min(v.dimensions[:2])<=2*self.wall_thickness+.4 or v.dimensions[2]<=self.wall_thickness+1 for v in volumes):
+                raise ValueError("As dimensões do volume precisam comportar paredes e espaço interno.")
+            if self.layout!="custom" and (self.height_range[0]<=self.wall_thickness+1
+                    or min(self.building_depth,self.length/self.buildings_per_side*.94)<=2*self.wall_thickness+.4):
+                raise ValueError("Os lotes e alturas precisam comportar paredes e espaço interno.")
         if self.scale_basis == "measured" and not self.scale_reference:
             raise ValueError("Informe scale_reference para declarar uma escala medida.")
         if not self.height_range[0] <= self.height_range[1] <= 90:
@@ -69,10 +85,24 @@ class ArchitectureParameters(ArchitectureData):
 
 
 class ArchitectureRecord(ArchitectureData):
-    algorithm: Literal["architecture/1"] = "architecture/1"
+    algorithm: Literal["architecture/1", "architecture/2"] = "architecture/2"
     parameters: ArchitectureParameters
     request: Annotated[str, Field(min_length=1, max_length=32000)]
     observed_features: list[Annotated[str, Field(min_length=1, max_length=1200)]] = Field(default_factory=list, max_length=30)
     assumptions: list[Annotated[str, Field(min_length=1, max_length=1200)]] = Field(default_factory=list, max_length=30)
     object_ids: list[Identifier] = Field(max_length=40)
     geometry_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_legacy_recipe(cls,data):
+        if isinstance(data,dict) and data.get("algorithm")=="architecture/1" and isinstance(data.get("parameters"),dict):
+            data={**data,"parameters":{"facade_mode":"legacy",**data["parameters"]}}
+        return data
+
+    @model_validator(mode="after")
+    def consistent_algorithm(self):
+        expected="architecture/1" if self.parameters.facade_mode=="legacy" else "architecture/2"
+        if self.algorithm!=expected:
+            raise ValueError("A versão do algoritmo precisa corresponder ao modo da fachada.")
+        return self

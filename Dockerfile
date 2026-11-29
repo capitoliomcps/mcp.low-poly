@@ -18,7 +18,7 @@ RUN apt-get update \
     && mkdir /workspace \
     && chown node:node /workspace
 
-COPY server.py scene_spec.py references.py direction.py direction_method.py composition.py architecture.py architecture_spec.py crowds.py crowd_spec.py asset_rules.py choreography.py choreography_spec.py functional_spaces.py paths.py help_guide.py updates.py projects.py appearance.py camera_moves.py camera_library.json trajectories.py RELEASE_NOTES.md ./
+COPY server.py scene_spec.py references.py direction.py direction_method.py composition.py architecture.py architecture_spec.py architecture_volume.py crowds.py crowd_spec.py asset_rules.py choreography.py choreography_spec.py functional_spaces.py paths.py help_guide.py updates.py projects.py appearance.py camera_moves.py camera_library.json trajectories.py RELEASE_NOTES.md ./
 COPY examples ./examples
 COPY templates ./templates
 COPY scripts ./scripts

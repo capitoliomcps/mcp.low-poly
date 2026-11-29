@@ -11,6 +11,7 @@ import { sampleGroundPath } from './ground-path.js';
 import { walkingPhase } from './walking.js';
 import { buildVegetation } from './vegetation.js';
 import { createChoreography, installArticulations } from './choreography.js';
+import { createDepthPass, createClayPreview } from './depth.js';
 
 const TO_RADIANS = Math.PI / 180;
 const DEFAULT_PALETTE = {
@@ -48,6 +49,7 @@ function addMeshParts(parent, parts, fallbackColor) {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.userData.partIndex = partIndex;
+    mesh.userData.depthRole = part.depth_role ?? 'surface';
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
   }
@@ -542,9 +544,11 @@ export function createScene(canvas, spec) {
   let composer;
   let bokeh;
   let output;
+  const depthPass = createDepthPass(renderer, view.scene, view.camera, view.width, view.height, spec.depth ?? {});
+  const clayPreview = createClayPreview(view.scene);
+  let mode = 'color', currentFrame = 1;
 
-  function draw(frame) {
-    const { focus, blur } = view.draw(frame);
+  function renderBeauty({ focus, blur }) {
     if (!(blur > 0)) {
       renderer.render(view.scene, view.camera);
       return;
@@ -562,13 +566,27 @@ export function createScene(canvas, spec) {
     bokeh.uniforms.maxblur.value = 0.028 * blur;
     composer.render(0);
   }
+  function draw(frame) {
+    currentFrame = frame;
+    const options = view.draw(frame);
+    if (mode === 'depth') depthPass.render();
+    else if (mode === 'clay') clayPreview.render(() => renderBeauty(options));
+    else renderBeauty(options);
+  }
   draw(1);
   function dispose() {
     bokeh?.dispose();
     output?.dispose();
     composer?.dispose();
+    depthPass.dispose(); clayPreview.dispose();
     renderer.dispose();
   }
   // pose(frame) moves the scene without rendering, for the path editor's plan view.
-  return { ...view, pose: view.draw, renderer, draw, dispose };
+  return { ...view, pose: view.draw, renderer, draw, dispose,
+    setViewMode(value) { if (!['color', 'clay', 'depth'].includes(value)) throw new TypeError('Use color, clay ou depth.'); mode = value; draw(currentFrame); return mode; },
+    getViewMode: () => mode,
+    setDepthSettings(value) { const settings = depthPass.setSettings(value); if (mode === 'depth') draw(currentFrame); return settings; },
+    getDepthSettings: depthPass.getSettings,
+    readDepth16(frame) { if (frame !== undefined) draw(frame); return depthPass.readDepth16(); },
+  };
 }

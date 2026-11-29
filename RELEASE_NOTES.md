@@ -1,4 +1,18 @@
-# LOW POLY DIRECTOR v0.6.0
+# LOW POLY DIRECTOR v0.7.0
+
+- Arquitetura volumétrica reproduzível `architecture/2`: paredes com espessura, espaço interno, lajes e vãos reais; vidros recuados, molduras e peitoris sólidos.
+- Medidas explícitas de parede, recuo e moldura, portas abertas/fechadas e vidro presente/ausente. Entradas voltadas às calçadas e janelas distribuídas pelos pavimentos.
+- Modos temporários Color, Clay e Profundidade no monitor, com ajustes de faixa métrica, inversão e tratamento explícito de vidro; preservam cores, exceções e revisões.
+- Exportação geométrica da câmera ativa em PNG cinza de 16 bits reais, com prévia PNG e MP4 opcional de 8 bits. Faixa fixa por animação e metadados de câmera, precisão, quadro e origem.
+- Geometria animada acompanhada no passe de profundidade, incluindo articulações, ossos e instâncias. Luz, cor, neblina e profundidade de campo não alteram os dados.
+- Captura automática de profundidade nas novas receitas volumétricas. Exportações por revisão e parâmetros, com verificação de integridade e recuperação de arquivos derivados incompletos.
+- Regras e ajuda guiada para conferir frente, lateral e oblíqua, separando medidas observadas de suposições. Profundidade não substitui a inspeção de fidelidade à referência.
+- Compatibilidade preservada: receitas `architecture/1` repetem a geometria anterior em modo legacy; migração volumétrica explícita em nova revisão.
+- Validação: 196 testes Python e 73 JavaScript aprovados, sem testes ignorados, além de ensaio MCP real com PNG de 16 bits, recurso binário, câmera animada e MP4 em projeto temporário.
+
+Reconecte o MCP após atualizar para carregar ferramentas e painel novos. Cenas pessoais existentes são preservadas. O MP4 é uma prévia comprimida de 8 bits; use o PNG de 16 bits para dados de profundidade.
+
+## Versão anterior: v0.6.0
 
 - Coreografia reproduzível com preparação, ação e consequência, participantes e movimentos no relógio global do vídeo.
 - Identidades, contagens e lente protegidas entre revisões, incluindo proteção contra uma base antiga contornar o contrato.

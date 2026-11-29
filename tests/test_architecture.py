@@ -33,7 +33,7 @@ class ArchitectureTests(unittest.TestCase):
                     volumes=[ArchitecturalVolume(id=f"volume-{i}",location=(i*12,0,0),dimensions=(8,8,80),setbacks=4) for i in range(24)] if layout=="custom" else [],
                     landmarks=[ArchitecturalVolume(id=f"marco-{i}",location=(i*12,195,0),setbacks=4) for i in range(4)])
                 scene,_=architecture_scene("Arquitetura",p)
-                self.assertLessEqual(sum(len(part.vertices) for o in scene.objects for part in o.parts),16000)
+                self.assertLessEqual(sum(len(part.vertices) for o in scene.objects for part in o.parts),64000)
                 self.assertTrue(all(len(o.parts)<=24 for o in scene.objects))
                 self.assertTrue(all(len(o.parts)>=3 for o in scene.objects[1:]))
                 self.assertTrue(all(min(v[2] for part in o.parts for v in part.vertices)==0 for o in scene.objects[1:]))

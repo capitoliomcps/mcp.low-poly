@@ -68,6 +68,30 @@
             </button>
           </div>
         </header>
+        <div class="view-strip">
+          <div class="view-modes" role="group" aria-label="Visualização do monitor">
+            <button id="view-color" type="button" aria-pressed="true" title="Ver a aparência dirigida, incluindo escolhas individuais de Clay e Color" disabled>Color</button>
+            <button id="view-clay" type="button" aria-pressed="false" title="Inspeção temporária em Clay; as cores ficam guardadas" disabled>Clay</button>
+            <button id="view-depth" type="button" aria-pressed="false" title="Ver a distância das superfícies até a câmera" disabled>Profundidade</button>
+          </div>
+          <button id="depth-export" class="depth-export" type="button" disabled>Exportar profundidade</button>
+          <details id="depth-settings" class="depth-settings">
+            <summary>Ajustes de profundidade</summary>
+            <fieldset id="depth-fields" disabled>
+              <legend class="visually-hidden">Distâncias e vidro no mapa de profundidade</legend>
+              <label for="depth-near">Perto (m)<input id="depth-near" type="number" min="0.06" max="209.99" step="0.01" value="0.06" inputmode="decimal"></label>
+              <label for="depth-far">Longe (m)<input id="depth-far" type="number" min="0.07" max="210" step="0.01" value="210" inputmode="decimal"></label>
+              <label class="depth-glass-label" for="depth-glass">Vidro<select id="depth-glass"><option value="surface">Contar como superfície</option><option value="ignore">Ignorar superfícies de vidro</option></select></label>
+              <label class="depth-invert-label" for="depth-invert"><input id="depth-invert" type="checkbox">Inverter branco e preto</label>
+              <div id="depth-scale" class="depth-scale" aria-hidden="true"><span id="depth-scale-near">0,06 m</span><i></i><span id="depth-scale-far">210 m</span></div>
+              <p class="depth-note">O mapa mede profundidade no eixo da câmera, com intervalo fixo durante todo o plano. Vidros precisam estar identificados na geometria. A exportação guarda o quadro 1 em PNG de 16 bits e uma prévia em PNG de 8 bits.</p>
+            </fieldset>
+          </details>
+          <p id="depth-mode-note" class="depth-note" hidden></p>
+          <p id="depth-status" class="depth-status" role="status" hidden></p>
+          <p id="depth-location" class="depth-location" hidden></p>
+          <button id="depth-download" class="depth-download" type="button" hidden>Baixar profundidade</button>
+        </div>
         <div id="stage" class="stage" data-empty="true" data-guides="true">
           <div id="empty-stage" class="empty-stage"></div>
           <div id="monitor-guides" class="monitor-guides" aria-hidden="true">

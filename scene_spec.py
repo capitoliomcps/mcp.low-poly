@@ -85,6 +85,7 @@ class Vegetation(SceneData):
 
 
 class MeshPart(SceneData):
+    depth_role: Literal["surface", "glass"] = Field("surface", exclude_if=lambda value: value == "surface")
     vertices: list[Position] = Field(min_length=3, max_length=512)
     faces: list[list[Annotated[int, Field(ge=0, strict=True)]]] = Field(min_length=1, max_length=512)
     color: Color | None = None
@@ -277,6 +278,18 @@ def object_path_key(object_id: str) -> str:
     return "object:camera" if object_id == "camera" else object_id
 
 
+class DepthSettings(SceneData):
+    near: Annotated[float, Field(ge=.06, lt=210)] = .06
+    far: Annotated[float, Field(gt=.06, le=210)] = 210
+    invert: Annotated[bool, Field(strict=True)] = False
+    glass: Literal["surface", "ignore"] = "surface"
+
+    @model_validator(mode="after")
+    def usable_range(self):
+        if self.near>=self.far:raise ValueError("A profundidade exige perto < longe, dentro de 0,06–210 m da câmera.")
+        return self
+
+
 class SceneSpec(SceneData):
     name: Slug
     seed: Annotated[int, Field(ge=0, le=4_294_967_295, strict=True)] = 1
@@ -298,6 +311,7 @@ class SceneSpec(SceneData):
     architecture: ArchitectureRecord | None = Field(None, exclude_if=lambda value: value is None)
     crowds: dict[Slug, CrowdRecord] = Field(default_factory=dict, exclude_if=lambda value: not value, max_length=8)
     choreography: ChoreographyRecord | None = Field(None, exclude_if=lambda value: value is None)
+    depth: "DepthSettings | None" = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_objects(self):
@@ -308,8 +322,8 @@ class SceneSpec(SceneData):
             raise ValueError("A câmera ativa precisa existir em cameras. Use null para a câmera principal.")
         if len({obj.id for obj in self.objects}) != len(self.objects):
             raise ValueError("Cada objeto precisa de um id único na cena.")
-        if sum(len(part.vertices) for obj in self.objects for part in obj.parts) > 16_000:
-            raise ValueError("Use até 16.000 vértices somando todas as malhas autorais da cena.")
+        if sum(len(part.vertices) for obj in self.objects for part in obj.parts) > 64_000:
+            raise ValueError("Use até 64.000 vértices somando todas as malhas autorais da cena.")
         targets = {"camera", *(object_path_key(obj.id) for obj in self.objects)}
         targets.update(f"camera:{camera.id}" for camera in getattr(self, "cameras", []))
         if self.ground_paths.keys() - targets:
@@ -346,6 +360,7 @@ class SceneChanges(SceneData):
     architecture: ArchitectureRecord | None = None
     crowds: dict[Slug, CrowdRecord] | None = None
     choreography: ChoreographyRecord | None = None
+    depth: "DepthSettings | None" = None
 
 
 class ObjectChanges(SceneData):

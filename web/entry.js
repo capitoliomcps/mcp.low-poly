@@ -70,6 +70,11 @@ async function start() {
     return draw(frame);
   };
   window.lowPolyMetadata = Object.freeze({ width: spec.width, height: spec.height, frames, fps });
+  window.lowPolySetViewMode = mode => { pause(); return viewer.setViewMode(mode); };
+  window.lowPolyGetViewMode = viewer.getViewMode;
+  window.lowPolySetDepthSettings = settings => { pause(); return viewer.setDepthSettings(settings); };
+  window.lowPolyGetDepthSettings = viewer.getDepthSettings;
+  window.lowPolyReadDepth16 = frame => { pause(); if (frame !== undefined) draw(frame); return viewer.readDepth16(); };
   draw(1);
   window.lowPolyInspectFrame = () => {
     viewer.scene.updateMatrixWorld(true);

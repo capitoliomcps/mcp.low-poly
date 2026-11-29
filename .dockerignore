@@ -10,6 +10,7 @@
 !composition.py
 !architecture.py
 !architecture_spec.py
+!architecture_volume.py
 !crowds.py
 !crowd_spec.py
 !asset_rules.py

@@ -153,6 +153,7 @@ export function buildMotorcycle(color, variant) {
     tail: lamp('#a85047', 0.80),
   };
   const { paint, facet, cheek: flank, graphite, shadow, seat, metal, rim, glass, headlight, tail } = materials;
+  glass.userData.depthRole = 'glass';
   hublessWheel(bike, -0.92, 0.39, 0.251, materials);
   hublessWheel(bike, 0.94, 0.365, 0.191, materials);
 
@@ -288,6 +289,7 @@ export function buildCar(color, variant) {
   const highlight = matte(tint.clone().lerp(new THREE.Color('#d8dccf'), 0.16), 0.51);
   const dark = matte('#444849');
   const glass = matte('#5a6365', 0.24);
+  glass.userData.depthRole = 'glass';
   const rubber = matte('#272829', 0.96);
   const trim = matte('#aeb4b4', 0.46, 0.18);
   const plate = matte('#c0bbb0');
@@ -405,6 +407,7 @@ export function buildHeavyVehicle(kind, color, variant) {
   const paint = matte(tint);
   const inset = matte(tint.clone().lerp(new THREE.Color('#515855'), 0.22));
   const glass = matte('#5a6466', 0.31);
+  glass.userData.depthRole = 'glass';
   const rubber = matte('#292c2d', 0.94);
   const metal = matte('#9ca3a3', 0.56, 0.18);
   const tail = lamp('#a96057', 0.36);

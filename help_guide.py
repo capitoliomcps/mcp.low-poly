@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Literal
 
 
-HelpTopic = Literal["start", "environment", "architecture", "crowds", "assets", "choreography", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
+HelpTopic = Literal["start", "environment", "architecture", "depth", "crowds", "assets", "choreography", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
 
 _TOPICS = {
     "choreography": {
@@ -63,14 +63,29 @@ _TOPICS = {
             "Leia a referência: registre silhueta, vazios, marcos, ritmo de fachada, materiais e perspectiva. Separe o que foi visto das exigências do diretor e das dimensões estimadas.",
             "Planeje sem gravar: o método sugere uma rua ou pátio a partir da descrição; posições específicas usam layout custom com volumes e marcos identificados. Se a referência não foi descrita, o MCP pede observações em vez de inventar uma leitura da foto.",
             "Ajuste largura, comprimento, alturas, lotes, recuos, cobertura, estilo, origem, direção, escala e câmera. Uma semente fixa repete as variações. Declare scale_basis=measured só com uma referência métrica informada pelo diretor.",
-            "Gere a arquitetura após o pedido para criar. O motor constrói as massas, as fachadas articuladas e os detalhes recorrentes. Pessoas e veículos são dirigidos depois. A aparência segue a escolha Clay/Color.",
-            "Confira a imagem: a validação da receita não prova fidelidade à fotografia. Inspecione o foco, a silhueta, as proporções e a luz. Interiores atravessáveis e estruturas fora do repertório pedem modelagem autoral adicional.",
+            "Gere a arquitetura após o pedido para criar. architecture/2 constrói paredes com espessura, espaço interno, lajes, vãos reais e vidro recuado. Defina wall_thickness, reveal_depth, frame_width, door_state (open/closed) e window_glass (recessed/absent). Pessoas e veículos vêm depois; a aparência segue Clay/Color.",
+            "Confira frente, lateral e oblíqua em Color, Clay e Profundidade. Uma captura de profundidade acompanha a prévia da nova receita; falhas impedem a indicação de pronta. A receita e o mapa não provam fidelidade à foto. Portas fechadas continuam bloqueando; uma passagem exige door_state=open. Mobiliário e estruturas fora do repertório pedem modelagem adicional.",
             "A receita fica salva na cena. Leia-a, altere os parâmetros e regenere com a revisão de origem: apenas seus objetos são reconstruídos. Outros elementos e trajetórias permanecem; a câmera só muda com update_camera=true.",
         ],
         "examples": ["Planeje uma avenida antiga com fachadas altas, sem pessoas nem carros, a partir desta referência.",
                      "Na receita atual, aumente a largura da avenida e mantenha a câmera e os demais elementos."],
-        "tools": ["get_low_poly_architecture_method", "plan_low_poly_architecture", "generate_low_poly_architecture", "get_low_poly_architecture"],
+        "tools": ["get_low_poly_architecture_method", "plan_low_poly_architecture", "generate_low_poly_architecture", "get_low_poly_architecture", "export_low_poly_depth"],
         "next": {"topic": "trajectory", "action": "Confira a arquitetura antes de dirigir circulação e câmera."},
+    },
+    "depth": {
+        "title": "Conferir volume e profundidade",
+        "summary": "Inspecione a geometria e exporte um mapa métrico sem alterar a aparência autoral.",
+        "steps": [
+            "No monitor, alterne Color, Clay e Profundidade. Esses modos são temporários: preservam cores, exceções e a revisão. Ajuste perto/longe dentro de 0,06–210 metros para revelar os relevos relevantes.",
+            "Perto é branco e longe é preto; Inverter troca essa leitura. O valor representa Z linear na câmera, não distância radial. A mesma faixa vale para todos os quadros; valores fora dela saturam. O fundo representa o limite distante.",
+            "Confira frente, lateral e oblíqua: molduras, peitoris, espessuras, vãos e planos de fachada precisam existir na geometria. Não use cor, sombra ou saliências inventadas como prova de construção.",
+            "Exporte com export_low_poly_depth. depth-16.png guarda 65.536 níveis; depth.png é prévia de 8 bits. depth.json registra câmera, faixa, precisão, quadro e origem. video=true gera depth.mp4 H.264 de 8 bits da animação completa; não substitui os dados de 16 bits.",
+            "Vidro=surface mede o vidro recuado. ignore o retira somente do passe de profundidade quando a malha declara depth_role=glass. Materiais antigos sem marcação permanecem superfícies; a ferramenta não deduz vidro pela cor.",
+            "Receitas architecture/1 conservam o modo legacy e sua geometria. Migre explicitamente para facade_mode=volumetric para reconstruir a arquitetura em uma nova revisão; exportar profundidade sozinho preserva a cena antiga.",
+        ],
+        "examples": ["Mostre a profundidade desta cena entre 1 e 80 metros.", "Exporte o quadro 24 em profundidade de 16 bits, sem mudar a cena."],
+        "tools": ["get_low_poly_architecture_method", "get_low_poly_scene", "export_low_poly_depth"],
+        "next": {"topic": "architecture", "action": "Refine as medidas que não correspondem à referência e confira a geometria novamente."},
     },
     "updates": {
         "title": "Verificar atualização",

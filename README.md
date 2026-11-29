@@ -78,9 +78,24 @@ O MCP oferece um método executável para arquitetura, acessível a qualquer age
 
 Os parâmetros incluem `layout`, `seed`, `origin`, `heading`, `scale`, `length`, `width`, `sidewalk_width`, `buildings_per_side`, `building_depth`, `height_range`, `floor_height`, `window_spacing`, `lit_window_fraction`, `setbacks`, `roof`, `style`, `camera_height`, `look_height`, `lens`, `volumes` e `landmarks`. Estilos: `masonry`, `modern`, `rural`; coberturas: `flat`, `gable`. A escala é estimada por padrão. `scale_basis="measured"` exige `scale_reference` com a referência informada pelo diretor.
 
-Mesma receita, versão `architecture/1` e semente geram os mesmos objetos. A receita é persistida no `scene.json`. Para regenerar, envie `scene_id`, `base_revision` e parâmetros ajustados: só os objetos da receita são reconstruídos; outros objetos, movimentos e câmera são preservados. `update_camera=true` permite reenquadrar quando solicitado. Cenas autorais antigas não são substituídas por esse gerador.
+Novas receitas usam `architecture/2`, com `facade_mode="volumetric"`: paredes com espessura, espaço interno, lajes, vãos recortados, molduras sólidas, peitoris e vidro recuado. Parâmetros em metros: `wall_thickness` (0,24), `reveal_depth` (0,16, menor que a parede) e `frame_width` (0,07). `door_state="closed"` mantém a folha; `"open"` permite a passagem. `window_glass="recessed"` inclui vidro recuado; `"absent"` deixa o vão aberto. Nos lotes da rua, a entrada fica voltada para a calçada. Volumes customizados aceitam `entrance_side` (`front` = −Y, `left` = −X, `back` = +Y ou `right` = +X locais, antes da rotação). O gerador limita a quantidade de detalhes por edifício e a cena admite até 64 mil vértices autorais.
 
-A revisão mede a integridade e a repetibilidade da receita, **não certifica semelhança com a foto**. O agente ainda precisa conferir silhueta, hierarquia, proporções e luz na prévia. Portas desenhadas na fachada não implicam interiores atravessáveis; isso exige modelagem autoral adicional.
+Mesma receita, versão e semente geram os mesmos objetos. Receitas `architecture/1` continuam em `facade_mode="legacy"` e reproduzem a geometria anterior. Para migrar, leia a receita, escolha explicitamente `facade_mode="volumetric"` e regenere numa nova revisão. Só os objetos da receita são reconstruídos; outros objetos, movimentos e câmera são preservados. `update_camera=true` permite reenquadrar quando solicitado. Cenas autorais antigas não são substituídas por esse gerador.
+
+A revisão mede a integridade e a repetibilidade da receita, **não certifica semelhança com a foto**. O agente precisa conferir silhueta, hierarquia, proporções, luz e geometria, usando frente, lateral e oblíqua em Color, Clay e Profundidade. Uma prévia de profundidade acompanha a captura das novas receitas volumétricas; se falhar, a revisão avisa que precisa de conferência. O interior básico tem piso, lajes e cobertura: mobiliário, divisórias e ambientes específicos precisam de modelagem adicional.
+
+## Profundidade geométrica
+
+No monitor, **Color · Clay · Profundidade** são modos temporários de inspeção. Preservam a aparência autoral e suas exceções e não publicam revisões. Perto é branco, longe é preto; ajuste a faixa em metros ou inverta a leitura. Luz, cor, neblina e profundidade de campo não alteram o passe geométrico. Nenhuma cor ou sombra pintada serve como substituto de relevo real: registre dimensões e recuos compatíveis com a referência e confira paralaxe e oclusão em vários ângulos.
+
+`export_low_poly_depth(scene_id, revision, project, video=false, frame=1, near?, far?, invert?, glass?)` usa a câmera ativa e a geometria animada daquela revisão. `scene.depth` pode guardar os parâmetros padrão. A faixa é fixa durante toda a animação, dentro do clipping da câmera (0,06–210 m), e os valores fora dela saturam. É Z linear na câmera, **não distância radial**. O fundo usa o limite distante.
+
+- `depth-16.png`: PNG cinza de 16 bits reais, sem gama; `q = round(65535 × (1 − clamp((Z − near)/(far − near), 0, 1)))`, salvo inversão. Passo métrico `(far − near)/65535`.
+- `depth.png`: visualização de 8 bits derivada do mesmo mapa.
+- `depth.json`: faixa, inversão, tratamento de vidro, quadro, câmera/clipping, precisão e identificação da cena/motor usados.
+- `depth.mp4` opcional: prévia H.264 de 8 bits do clipe completo, com `video=true` e `frame=1`. Compressão e contornos podem reduzir a precisão; não substitui o PNG de dados. Para outro quadro, use `video=false`.
+
+`glass="surface"` mede o vidro como superfície; `"ignore"` ignora somente malhas explicitamente marcadas `depth_role="glass"` no passe de profundidade. Novas fachadas e vidros dos veículos nativos têm essa marcação. Materiais antigos permanecem superfícies até serem marcados; a cor não determina o papel. Mapas novos são guardados por revisão, parâmetros, quadro e versão do motor. A exportação reconstrói seu visualizador a partir da especificação salva e preserva o HTML antigo e a cena. Consulte `get_low_poly_help(topic="depth")` para o fluxo guiado.
 
 ## Multidões depois da arquitetura
 

@@ -8,6 +8,7 @@ import { attachProjectPicker } from './project-picker.js';
 import { attachAppearanceControls } from './appearance-controls.js';
 import { attachCameraCards } from './camera-cards.js';
 import { attachChoreographyControls } from './choreography-controls.js';
+import { attachDepthControls } from './depth-controls.js';
 import { version } from '../package.json';
 
 const app = new App({ name: 'Low Poly Director', version });
@@ -76,6 +77,17 @@ const choreographyControls = attachChoreographyControls({
   panel, context: () => ({ project, scene_id: sceneId, revision, fps, pathEditing }),
   call: async (name, args) => structured(await callTool(name, args, 120000)),
   seek: (frame) => seekFrame(frame),
+});
+const depthControls = attachDepthControls({
+  panel, context: () => ({ project, scene_id: sceneId, revision, pathEditing, exporting }),
+  getViewer: () => viewer,
+  call: async (name, args) => structured(await callTool(name, args, 1200000)),
+  canDownload: () => Boolean(app.getHostCapabilities()?.downloadFile),
+  async download(file) {
+    const result = await app.downloadFile({ contents: [{ type: 'resource_link', ...file }] }, { timeout: 60000 });
+    if (result.isError) throw new Error('O download foi cancelado ou recusado.');
+  },
+  onBusy: () => updateControls(),
 });
 const releaseArtwork = attachEmptyMonitor(panel['empty-art']);
 const pathEditor = attachPathEditor({
@@ -216,6 +228,7 @@ function status(text, online = false) {
   if (panel.connection.textContent !== text) panel.connection.textContent = text;
   panel.connection.dataset.connected = String(online);
   choreographyControls.refresh(connected && online);
+  depthControls.refresh(connected && online);
 }
 
 function message(element, text = '', error = false) {
@@ -230,10 +243,11 @@ function updateControls() {
   panel['step-next'].disabled = !viewer || currentFrame >= frames;
   panel.scrubber.max = frames;
   panel.dropzone.disabled = !connected || !project || !projectPicker.ready || readingFiles;
-  panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting || pathEditing;
+  panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting || pathEditing || depthControls.busy;
   appearanceControls.refresh(connected);
   cameraCards.setConnected(connected);
   choreographyControls.refresh(connected && panel.connection.dataset.connected === 'true');
+  depthControls.refresh(connected && panel.connection.dataset.connected === 'true');
 }
 
 function resetExport() {
@@ -410,6 +424,7 @@ function swapViewer(spec) {
   releaseView();
   canvas = nextCanvas;
   viewer = nextView;
+  depthControls.apply();
   canvas.style.setProperty('--scene-ratio', String(viewer.width / viewer.height));
   panel.stage.insertBefore(canvas, panel['path-canvas']);
   sizeObserver.observe(canvas);
@@ -480,6 +495,7 @@ function setProject(name, pinnedScene) {
   appearanceControls.reset();
   cameraCards.reset();
   choreographyControls.reset();
+  depthControls.reset();
   pathLibrary.reset();
   followScene = pinnedScene;
   scope += 1;
@@ -550,6 +566,7 @@ async function applyState(state) {
   appearanceControls.update(state);
   cameraCards.update(state);
   choreographyControls.update(state);
+  depthControls.update(state);
   pathLibrary.update(state);
   if (Array.isArray(state.references)) {
     const nextReferences = state.references;
@@ -816,6 +833,7 @@ app.onteardown = () => {
   projectPicker.dispose();
   appearanceControls.dispose();
   choreographyControls.dispose();
+  depthControls.dispose();
   releaseView();
   sizeObserver.disconnect();
   releaseArtwork();
