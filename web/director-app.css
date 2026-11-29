@@ -233,6 +233,8 @@ main { padding-bottom: 32px; }
 }
 @media (prefers-reduced-motion:reduce) { button:active:enabled { transform:none; } }
 .camera-inventory { display:grid; grid-template-columns:max-content 1fr; gap:9px; color:var(--engraved); font-size:11px; line-height:1.5; padding:9px 2px 0; }
+.quality-review { margin:12px 0 0; padding:10px 12px; border:1px solid var(--rail); border-radius:8px; color:var(--engraved); font-size:11px; line-height:1.5; }
+.quality-review[data-needs-refinement="true"] { border-color:var(--fault); color:var(--fault); }
 #camera-list { color:var(--soft); overflow-wrap:anywhere; }
 .reference-options,.path-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .reference-options { justify-content:space-between; margin-bottom:9px; }

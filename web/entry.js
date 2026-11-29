@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { createScene } from "./scene.js";
 import { preloadRiders } from "./rider.js";
 
@@ -70,6 +71,19 @@ async function start() {
   };
   window.lowPolyMetadata = Object.freeze({ width: spec.width, height: spec.height, frames, fps });
   draw(1);
+  window.lowPolyInspectFrame = () => {
+    viewer.scene.updateMatrixWorld(true);
+    viewer.camera.updateMatrixWorld(true);
+    const projection = new THREE.Matrix4().multiplyMatrices(viewer.camera.projectionMatrix, viewer.camera.matrixWorldInverse);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(projection);
+    const objects = (spec.objects ?? []).map((entry) => {
+      const node = viewer.scene.children.find((child) => child.name === entry.id);
+      if (!node) return { id: entry.id, visible: false };
+      const bounds = new THREE.Box3().setFromObject(node);
+      return { id: entry.id, visible: !bounds.isEmpty() && frustum.intersectsBox(bounds) };
+    });
+    return { frame: current, objects, visible_count: objects.filter((entry) => entry.visible).length };
+  };
   window.lowPolyReady = true;
 }
 

@@ -42,19 +42,20 @@ A ficha mostra quantas câmeras existem e qual está ativa. Peça pelo chat para
 
 ## Como o modelo interpreta a direção
 
-O modelo de IA conectado interpreta a fala à luz da conversa. A ferramenta `plan_low_poly_direction` guia essa leitura e funciona apenas como consulta. O único argumento obrigatório é `request`, que recebe a fala literal. Para trabalhar com o que está na tela, o modelo informa o mesmo `project` do painel e pode indicar `scene_id` e `base_revision`. O argumento opcional `brief` reúne a interpretação e aceita preenchimento parcial ou completo.
+O modelo de IA conectado interpreta a fala à luz da conversa. A ferramenta `plan_low_poly_direction` guia essa leitura e funciona apenas como consulta. O único argumento obrigatório é `request`, que recebe a fala literal. Para trabalhar com o que está na tela, o modelo informa o mesmo `project` do painel e pode indicar `scene_id` e `base_revision`. O argumento opcional `brief` reúne a interpretação e aceita preenchimento parcial ou completo. Na criação, `compose_low_poly_scene` recebe o pedido literal e monta no servidor os ambientes conhecidos, os detalhes recorrentes, a câmera e uma prévia. Assim, um cliente com poucos recursos não precisa listar cada poste, janela ou personagem.
 
 O modelo identifica o que você quer fazer agora. As opções são conversar (`discuss`), planejar (`plan`), abrir o painel (`open`), inspecionar (`inspect`), criar (`create`), revisar (`revise`) e exportar (`export`). Se o modelo começar só pela fala, a ferramenta indica os próximos campos a preencher. Ele pode seguir as orientações por etapas ou entregar a leitura completa em uma chamada. O método distingue exigências e escolhas criativas, relaciona cada escolha a um efeito visível e recupera o contexto relevante da revisão.
 
 Por exemplo, **“Por enquanto só planeje como mostrar que uma semente é levada pelo vento”** pede uma proposta. Uma leitura possível usa um talo imóvel como referência e mantém a semente de perfil ao se desprender. Mais tarde, **“Crie essa cena”** autoriza a composição. Já **“Só atrase a rajada em um segundo”** pede uma revisão pontual da ação, preservando o desenho da semente e o enquadramento.
 
-Ao criar ou revisar, o modelo pode passar o objeto `direction` devolvido pelo plano para `create_low_poly_scene` ou `revise_low_poly_scene`. A direção fica registrada naquela revisão e pode ser consultada com `get_low_poly_scene`.
+Ao criar ou revisar, o modelo pode passar o objeto `direction` devolvido pelo plano para `compose_low_poly_scene`, `create_low_poly_scene` ou `revise_low_poly_scene`. A direção fica registrada naquela revisão e pode ser consultada com `get_low_poly_scene`. A composição automática também grava uma revisão visual: exclusões explícitas, presença do assunto e variação básica da prévia. Uma referência visual ainda precisa ser comparada por uma pessoa ou por um agente capaz de ver a imagem.
 
 Uma direção parcial já pode produzir a composição inicial no visor. O modelo registra esse passe e continua refinando a mesma cena com as orientações seguintes. Pedidos como “só planeje” terminam na proposta no chat.
 
 ## Cena e exportação
 
 - **Geometria.** Monte o assunto de cada projeto em peças facetadas do tipo `mesh`. Cada peça usa vértices locais, faces convexas ordenadas e material próprio, com cor, rugosidade, metal e emissão. A cena também pode usar ambientes e objetos prontos como ponto de partida.
+- **Composição por descrição.** `compose_low_poly_scene` reconhece rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga. O terreiro reaproveita a casa, a cerca, o telhado e a vegetação já modelados; galinhas animadas entram quando pedidas. Preserva pedidos como “sem pessoas” e “sem carros”; pessoas e veículos entram apenas quando pedidos para a cena atual. Para outros assuntos, informe `setting` e `subjects` com ID e tipo básico ou use `create_low_poly_scene` com malha autoral. O retorno `needs_subjects` não publica uma cena genérica.
 - **Figuras.** As versões masculinas e femininas do Body-kun do PREVIS-DIRECTOR estão disponíveis como `actor` e como `rider` sobre a moto. A versão do painel usa malhas otimizadas para WebGL com a hierarquia original do rig.
 - **Direção.** Posição, escala, inclinação (`pitch` e `roll`), sombra, luz, mira e lente. A câmera e os objetos aceitam interpolação suave. Use rotação de câmera, profundidade de campo e foco no assunto para mostrar a silhueta e destacar a ação.
 - **Tempo.** A pose inicial corresponde ao quadro-fonte 1. Os keyframes usam quadros-fonte crescentes. Cada janela de velocidade tem início e fim em segundos do clipe final e altera o relógio de todos os objetos e da câmera. O MP4 mantém a duração `frames / fps`.
@@ -130,6 +131,7 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `check_low_poly_updates` | Compara a versão instalada com a última release estável. Use `force=true` para consultar novamente. |
 | `get_low_poly_update_notes` | Entrega as notas da versão instalada ou da release disponível. |
 | `plan_low_poly_direction` | Orienta a interpretação do pedido e a próxima ação, com preenchimento guiado ou completo. |
+| `compose_low_poly_scene` | Compõe no servidor uma cena por descrição, gera prévia e devolve uma revisão visual. |
 | `open_low_poly_director` | Abre a interface e acompanha o projeto ou a cena indicada. |
 | `get_low_poly_project_location`, `configure_low_poly_project` | Consultam e escolhem a pasta de um projeto antes da primeira cena. |
 | `get_low_poly_capabilities` | Consulta o esquema de cena e o exemplo pronto. |

@@ -7,6 +7,7 @@
 !references.py
 !direction.py
 !direction_method.py
+!composition.py
 !paths.py
 !help_guide.py
 !updates.py
@@ -18,6 +19,8 @@
 !RELEASE_NOTES.md
 !examples/
 !examples/*.json
+!templates/
+!templates/*.json
 !scripts/
 !scripts/*.mjs
 !scripts/github.py

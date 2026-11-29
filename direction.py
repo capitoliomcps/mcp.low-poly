@@ -134,8 +134,12 @@ def read_direction(request: str, brief: DirectionBrief, context: dict) -> dict:
         return {**result, "next_tool": "open_low_poly_director", "arguments": args}
     if action == "create":
         return {
-            **result, "next_tool": "create_low_poly_scene", "arguments": {"project": args["project"]},
-            "message": "Construa scene com este brief. Envie scene e direction na chamada de criação.",
+            **result, "next_tool": "compose_low_poly_scene", "arguments": {"project": args["project"], "request": request},
+            "message": (
+                "Envie direction para o motor compor cenário, detalhe, câmera e prévia a partir do pedido. "
+                "Para um assunto fora dos ambientes prontos, informe subjects com IDs e tipos centrais; "
+                "use create_low_poly_scene quando a geometria autoral for indispensável."
+            ),
         }
     if not target or not revision:
         return {

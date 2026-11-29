@@ -490,6 +490,7 @@ function setProject(name, pinnedScene) {
   panel['stage-caption'].textContent = 'Aguardando uma cena';
   panel['camera-count'].textContent = 'Câmeras';
   panel['camera-list'].textContent = '—';
+  panel['quality-review'].hidden = true;
   for (const id of ['frame-rate', 'resolution', 'aspect', 'shot-duration', 'timeline-mid', 'timeline-end']) {
     panel[id].textContent = '—';
   }
@@ -527,6 +528,15 @@ async function callTool(name, args, timeout = 10000) {
 
 async function applyState(state) {
   if (!state || state.project !== project) return;
+  const review = state.visual_review;
+  panel['quality-review'].hidden = !review;
+  if (review) {
+    const warning = review.warnings?.[0];
+    panel['quality-review'].dataset.needsRefinement = String(review.status !== 'ready');
+    panel['quality-review'].textContent = warning
+      ? 'Revisão da cena · ' + warning
+      : 'Revisão da cena · enquadramento e estrutura conferidos. Compare com as referências visuais.';
+  }
   projectPicker.update(state.project_location);
   appearanceControls.update(state);
   cameraCards.update(state);

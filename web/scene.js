@@ -182,7 +182,7 @@ function coastalVillage(scene, kit, palette, random) {
   }
 }
 
-function lightScene(scene, lighting, appearance) {
+function lightScene(scene, lighting, appearance, skyColor, fogDensity) {
   const styles = {
     clay: { sky: '#b7b5ac', ambient: 1.74, color: '#fff0d7', sun: 2.15, position: [8, -13, 17], fog: 0.01 },
     golden_hour: { sky: '#bfaa9e', ambient: 1.35, color: '#ffd0a0', sun: 2.7, position: [13, -16, 7], fog: 0.013 },
@@ -193,9 +193,10 @@ function lightScene(scene, lighting, appearance) {
     },
   };
   const style = styles[lighting] ?? styles.clay;
-  scene.background = new THREE.Color(style.sky);
-  scene.fog = new THREE.FogExp2(style.sky, style.fog);
-  scene.add(new THREE.HemisphereLight(style.sky, style.ground ?? '#76685a', style.ambient));
+  const sky = skyColor ?? style.sky;
+  scene.background = new THREE.Color(sky);
+  scene.fog = new THREE.FogExp2(sky, fogDensity ?? style.fog);
+  scene.add(new THREE.HemisphereLight(sky, style.ground ?? '#76685a', style.ambient));
   const sunlight = new THREE.DirectionalLight(style.color, style.sun);
   sunlight.position.copy(vector(style.position));
   sunlight.castShadow = true;
@@ -313,7 +314,7 @@ export function buildScene(spec) {
   const random = randomFor(spec.seed ?? 0);
   const kit = makeKit(palette);
   const appearance = spec.appearance ?? 'color';
-  const { sunlight, offset } = lightScene(scene, spec.lighting, appearance);
+  const { sunlight, offset } = lightScene(scene, spec.lighting, appearance, spec.sky_color, spec.fog_density);
   const environment = new THREE.Group();
   environment.name = 'Cenário';
   environment.userData.lowPolyEnvironment = true;

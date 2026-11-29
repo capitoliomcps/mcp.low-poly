@@ -122,10 +122,12 @@ class AppearanceDrafts:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def create(self, scene: SceneSpec, new_ids: list[str], scene_id: str, base_revision: str | None, direction: dict | None) -> dict:
+    def create(self, scene: SceneSpec, new_ids: list[str], scene_id: str, base_revision: str | None,
+               direction: dict | None, capture_preview: bool = False) -> dict:
         record = {"request_id": uuid4().hex, "scene_id": scene_id, "base_revision": base_revision,
                   "created_at": datetime.now(timezone.utc).isoformat(), "new_ids": new_ids,
-                  "scene": scene.model_dump(mode="json"), "direction": direction, "status": "pending"}
+                  "scene": scene.model_dump(mode="json"), "direction": direction,
+                  "capture_preview": capture_preview, "status": "pending"}
         with self.locked():
             self.write(record)
         return record

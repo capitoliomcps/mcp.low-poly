@@ -1,4 +1,12 @@
-# LOW POLY DIRECTOR v0.4.0
+# LOW POLY DIRECTOR v0.5.0
+
+- Composição pelo pedido literal no servidor, com rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga reutilizável.
+- Multidão Body-kun, veículos e galinhas animadas entram apenas quando pedidos; exclusões explícitas são verificadas.
+- Captura de prévia e revisão visual com legibilidade, visibilidade dos objetos e possíveis volumes suspensos.
+- Assuntos fora dos ambientes conhecidos pedem identidade e forma antes de publicar uma cena genérica.
+- Escolhas Clay/Color continuam valendo para cada inserção e para exceções na mesma cena.
+
+## Versão anterior: v0.4.0
 
 - Trajetórias retas ou Bézier com alças Suave/Canto, velocidade uniforme, Desfazer, Refazer, Mão e Centralizar.
 - Ensaio ao vivo do rascunho em Planta ou Cena; nada é publicado antes de Aplicar.

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
@@ -65,12 +65,16 @@ async function capture(input, staging, video) {
     await page.setViewportSize({ width: metadata.width, height: metadata.height });
     const viewport = page.locator("#viewport");
     const lastFrame = video ? metadata.frames : 1;
+    let inspection;
     for (let frame = 1; frame <= lastFrame; frame++) {
       await page.evaluate((number) => window.lowPolyDrawFrame(number), frame);
+      if (frame === 1) inspection = await page.evaluate(() =>
+        typeof window.lowPolyInspectFrame === 'function' ? window.lowPolyInspectFrame() : null);
       const file = video ? "frame-" + String(frame).padStart(6, "0") + ".png" : "preview.png";
       await viewport.screenshot({ path: join(staging, file), animations: "disabled" });
     }
     if (video) await copyFile(join(staging, "frame-000001.png"), join(staging, "preview.png"));
+    await writeFile(join(staging, "inspection.json"), JSON.stringify(inspection));
     return metadata;
   } finally {
     await browser.close();
@@ -109,6 +113,7 @@ async function main() {
       await rename(join(staging, "scene.mp4"), join(values.out, "scene.mp4"));
     }
     await rename(join(staging, "preview.png"), join(values.out, "preview.png"));
+    await rename(join(staging, "inspection.json"), join(values.out, "inspection.json"));
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

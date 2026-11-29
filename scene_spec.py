@@ -254,6 +254,8 @@ class SceneSpec(SceneData):
     width: Width = 960
     height: Height = 540
     lighting: Lighting = "clay"
+    sky_color: Color | None = None
+    fog_density: Annotated[float, Field(ge=0, le=0.05)] | None = None
     appearance: AppearanceMode = Field("color", description="Aparência base da cena, independente da iluminação; itens podem manter exceções Clay/Color.")
     insertion_appearance: InsertionAppearance = Field("ask", description="ask pergunta Clay/Color ao inserir cada item. Use clay ou color somente quando o usuário definir uma regra para as próximas inserções.")
     animation: Animation = Field(default_factory=Animation)
@@ -297,6 +299,8 @@ class SceneChanges(SceneData):
     width: Width | None = None
     height: Height | None = None
     lighting: Lighting | None = None
+    sky_color: Color | None = None
+    fog_density: Annotated[float, Field(ge=0, le=0.05)] | None = None
     appearance: AppearanceMode | None = Field(None, description="Aparência base escolhida para a cena; preserva as exceções dos itens.")
     insertion_appearance: InsertionAppearance | None = Field(None, description="Regra futura escolhida pelo usuário: ask pergunta a cada inserção; clay/color aplicam a escolha persistente.")
     animation: Animation | None = None

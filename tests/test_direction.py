@@ -72,7 +72,7 @@ class DirectionWorkflowTests(unittest.TestCase):
         )
         result = plan_low_poly_direction(request, brief=brief)
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["next_tool"], "create_low_poly_scene")
+        self.assertEqual(result["next_tool"], "compose_low_poly_scene")
         self.assertEqual(result["direction"]["request"], request)
         for field in ("requirements", "assumptions", "form", "staging", "check"):
             self.assertEqual(result["direction"]["brief"][field], getattr(brief, field))

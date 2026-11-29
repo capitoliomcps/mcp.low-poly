@@ -35,6 +35,7 @@ from projects import artifact as project_artifact, configure_project, list_folde
 from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
 from camera_moves import (CardId, CardStore, CardText, Language, Library, Move, MoveId, Seconds, compile_prompt,
                           deck_state, suggest, write_prompt)
+from composition import SceneSubject, Setting, compose, recorded_request, visual_review
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -80,6 +81,10 @@ mcp = MCPServer(
         "material de observação. Use get_low_poly_reference para ler um rascunho. Se a fala corrige "
         "uma cena, informe a cena e a revisão em uso. O plano aceita um brief inteiro ou guia por etapas. "
         "Preencha você os campos que a conversa permite inferir. Responda a discussões e propostas no chat. "
+        "Para criar uma cena a partir de uma descrição, use compose_low_poly_scene: o motor escolhe o ambiente, "
+        "gera detalhes recorrentes, câmera e prévia, e devolve uma revisão visual. Para um assunto fora dos "
+        "modelos internos, envie subjects com o mínimo de identidade e posição; use create_low_poly_scene "
+        "quando for necessária geometria autoral. Corrija avisos da revisão visual antes de declarar a cena pronta. "
         "Antes da primeira cena ou referência de um projeto novo, permita escolher o nome e a pasta no painel. "
         "Consulte get_low_poly_project_location para saber o local e use configure_low_poly_project "
         "com a pasta escolhida pela pessoa, sem inventar outro local; projetos que já têm arquivos conservam sua pasta. "
@@ -290,12 +295,15 @@ def revision_path(project: str, scene_id: str, revision: str) -> Path:
 
 def describe_revision(path: Path) -> dict:
     result = read_json(path / "revision.json")
+    if (path / "visual-review.json").is_file():
+        result["visual_review"] = read_json(path / "visual-review.json")
     result["artifacts"] = {
         "scene_spec": artifact(path / "scene.json"),
         "viewer": artifact(path / "scene.html"),
     }
     for key, file in (
         ("preview", path / "preview" / "preview.png"),
+        ("inspection", path / "preview" / "inspection.json"),
         ("video", path / "video" / "scene.mp4"),
         ("video_first_frame", path / "video" / "preview.png"),
         ("prompt", path / "video" / "prompt.txt" if (path / "video" / "prompt.txt").is_file() else path / "prompt.txt"),
@@ -309,6 +317,7 @@ def build_revision(
     project: str, scene_id: str, spec: SceneSpec, parent: str | None = None,
     direction: RecordedDirection | None = None,
     *, require_current: bool = False, appearance_request_id: str | None = None,
+    capture_preview: bool = False,
 ) -> dict:
     record = direction.for_publication("revise" if parent else "create") if direction else None
     revision = uuid4().hex[:12]
@@ -326,6 +335,20 @@ def build_revision(
         )
         if not (stage / "scene.html").is_file():
             raise RuntimeError("O navegador da cena não foi gerado.")
+        preview_error = None
+        if capture_preview:
+            try:
+                run_node("render.mjs", "--input", str(stage / "scene.html"), "--out", str(stage / "preview"), timeout=120)
+            except RuntimeError as exc:
+                preview_error = str(exc).splitlines()[0][:240]
+        inspection_file = stage / "preview" / "inspection.json"
+        inspection = read_json(inspection_file) if inspection_file.is_file() else None
+        review = visual_review(spec, direction.request if direction else None,
+                               stage / "preview" / "preview.png", inspection)
+        if preview_error:
+            review["status"] = "review"
+            review["warnings"].append("A captura da prévia falhou; confira o navegador de renderização: " + preview_error)
+        write_json(stage / "visual-review.json", review)
         metadata = {
             "project": project,
             "scene_id": scene_id,
@@ -489,6 +512,7 @@ def get_low_poly_capabilities() -> dict:
         "camera": "Use interpolação smooth, distância de foco, profundidade de campo e rotação no eixo da câmera.",
         "mesh": "Cada peça autoral usa vértices locais Z-up, faces convexas e material fosco, metálico ou emissivo.",
         "body_kun": "As anatomias male e female podem ser inseridas como actor ou rider em motorcycle.",
+        "composition": "compose_low_poly_scene monta rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga a partir do pedido literal; assuntos fora desses ambientes exigem subjects ou malha autoral.",
         "speed_windows": "Intervalos em segundos do vídeo final. Alteram juntos o tempo de câmera e objetos.",
         "formats": ["scene.json", "scene.html", "preview.png", "scene.mp4 (H.264)"],
         "scene_schema": SceneSpec.model_json_schema(),
@@ -503,6 +527,41 @@ def get_low_poly_example(name: Slug) -> dict:
     if name not in EXAMPLES:
         raise ValueError("Escolha um exemplo listado por get_low_poly_capabilities.")
     return read_json(APP_DIR / "examples" / (name + ".json"))
+
+
+@mcp.tool()
+async def compose_low_poly_scene(
+    request: RequestText, project: Slug = "default", name: Slug | None = None,
+    setting: Setting = "auto", subjects: list[SceneSubject] | None = None,
+    width: Annotated[int, Field(ge=160, le=3840, multiple_of=2)] = 1280,
+    height: Annotated[int, Field(ge=90, le=2160, multiple_of=2)] = 720,
+    direction: RecordedDirection | None = None,
+) -> dict[str, object]:
+    """Cria uma cena pelo pedido literal. O motor monta cenário, detalhe e câmera e confere a prévia.
+    Para um assunto não reconhecido, informe subjects (ID, tipo e, se necessário, posição) ou use
+    create_low_poly_scene para geometria autoral. Não acrescente pessoas ou carros sem pedido atual.
+    """
+    if direction and direction.request != request:
+        raise ValueError("O pedido literal deve ser o mesmo da direção registrada.")
+    spec = compose(request, name, setting, subjects, width, height, direction.brief if direction else None)
+    if spec is None:
+        return {"status": "needs_subjects", "message": (
+            "O motor não identificou um ambiente ou assunto seguro para compor. "
+            "Informe setting e subjects com os elementos centrais, ou use create_low_poly_scene para malha autoral. "
+            "Nenhuma cena foi publicada."),
+            "supported_settings": ["urban_street", "coastal_village", "homestead", "studio"]}
+    direction = direction or recorded_request(request, spec)
+    direction.for_publication("create")
+    scene_id = f"{spec.name[:34]}-{uuid4().hex[:12]}"
+    spec, new_ids = prepare_insertions(spec, set())
+    if pending := await asyncio.to_thread(stage_appearance_choice, project, scene_id, spec, new_ids, None, direction, True):
+        return pending
+    result = await asyncio.to_thread(build_revision, project, scene_id, spec, direction=direction, capture_preview=True)
+    review = result["visual_review"]
+    capture_failed = any(warning.startswith("A captura da prévia falhou") for warning in review["warnings"])
+    return {**result, "status": "ready" if review["status"] == "ready" else "needs_refinement",
+            "next_tool": None if review["status"] == "ready" else (
+                "get_low_poly_status" if capture_failed else "revise_low_poly_scene")}
 
 
 @mcp.tool()
@@ -690,6 +749,8 @@ def director_state(project: str, scene_id: str | None, after_revision: str | Non
         "pending_appearance": appearance_drafts(project).pending(scene_id),
     }
     if path:
+        review_path = path / "visual-review.json"
+        state["visual_review"] = read_json(review_path) if review_path.is_file() else None
         state["camera_cards"] = deck_state(CardStore(path.parent.parent).read(), revision_timing(path)["duration"])
         library = TrajectoryStore(path.parent.parent).read()
         state["saved_trajectories"] = {"version": library.version, "count": len(library.entries), "limit": TRAJECTORY_LIMIT}
@@ -729,14 +790,15 @@ def confirm_appearance_draft(store: AppearanceDrafts, record: dict, revision: st
 
 
 def stage_appearance_choice(project: str, scene_id: str, scene: SceneSpec, new_ids: list[str],
-                            base_revision: str | None, direction: RecordedDirection | None) -> dict | None:
+                            base_revision: str | None, direction: RecordedDirection | None,
+                            capture_preview: bool = False) -> dict | None:
     if scene.insertion_appearance != "ask" or not any(obj.id in new_ids and obj.appearance is None for obj in scene.objects):
         return None
     record = direction.for_publication("revise" if base_revision else "create") if direction else None
     with project_lock(workspace()):
         store = appearance_drafts(project)
         store.folder.mkdir(parents=True, exist_ok=True)
-    pending = store.create(scene, new_ids, scene_id, base_revision, record)
+    pending = store.create(scene, new_ids, scene_id, base_revision, record, capture_preview)
     return appearance_pending_state(project, pending)
 
 
@@ -822,7 +884,8 @@ def resolve_appearance_choice(project: str, request_id: str, object_modes: dict 
         # Keep the last answer even if compiling the preview fails or the process disconnects.
         store.write(record)
         result = build_revision(project, scene_id, scene, base_revision, direction,
-                                require_current=base_revision is not None, appearance_request_id=request_id)
+                                require_current=base_revision is not None, appearance_request_id=request_id,
+                                capture_preview=record.get("capture_preview", False))
         confirm_appearance_draft(store, record, result["revision"])
         return appearance_revision_state(project, scene_id, result["revision"])
 

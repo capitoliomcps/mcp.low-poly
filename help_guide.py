@@ -26,7 +26,7 @@ _TOPICS = {
         "steps": [
             "Peça para abrir o LOW POLY DIRECTOR e informe o nome do projeto, se já tiver um.",
             "Antes da primeira cena, clique no nome do projeto e em Escolher pasta para definir onde salvar. Confira o caminho e confirme Começar projeto. Projetos existentes mantêm sua pasta.",
-            "Diga o assunto, a ação e a impressão que o plano deve causar. O modelo interpreta sua fala e pode publicar a composição inicial assim que os elementos e suas posições estiverem claros.",
+            "Diga o assunto, a ação e a impressão que o plano deve causar. O MCP compõe rua urbana, Manhattanhenge, vila costeira ou terreiro da caatinga, mostra uma prévia e devolve uma revisão visual. Para outro assunto, informe os elementos centrais ou modele sua forma autoral.",
             "Continue dirigindo a mesma cena pelo chat. Identificadores dos objetos e revisões permitem corrigir apenas o ponto indicado.",
             "Quando quiser discutir primeiro, diga “só planeje”. A proposta fica no chat até você pedir a criação.",
         ],
@@ -34,7 +34,7 @@ _TOPICS = {
             "Abra o LOW POLY DIRECTOR no projeto vitrine. Crie uma pequena loja de cerâmica, com uma mesa junto à janela e luz lateral suave.",
             "Só planeje como mostrar uma folha seca atravessando um corredor vazio.",
         ],
-        "tools": ["open_low_poly_director", "plan_low_poly_direction", "create_low_poly_scene", "revise_low_poly_scene"],
+        "tools": ["open_low_poly_director", "plan_low_poly_direction", "compose_low_poly_scene", "create_low_poly_scene", "revise_low_poly_scene"],
         "next": {"topic": "environment", "action": "Descreva o ambiente ou anexe uma referência."},
     },
     "environment": {

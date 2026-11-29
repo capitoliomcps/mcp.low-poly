@@ -13,7 +13,7 @@ class LiveDirectionTests(unittest.TestCase):
             staging="Duas fileiras de gaveteiros delimitam uma faixa estreita de piso.",
         )
         first = read_direction(request, create, {"project": "arquivo"})
-        self.assertEqual(first["next_tool"], "create_low_poly_scene")
+        self.assertEqual(first["next_tool"], "compose_low_poly_scene")
         self.assertEqual(first["live_preview"]["refine_after_publication"], ["form", "cinematography", "check"])
         self.assertEqual(RecordedDirection(**first["direction"]).for_publication("create")["phase"], "blocking")
 
