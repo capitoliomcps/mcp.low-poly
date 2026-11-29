@@ -95,19 +95,26 @@ async function main() {
   const { THREE, OBB, buildScene, preloadRiders } = await engine();
   await preloadRiders(spec);
   const view = buildScene(spec);
+  // Rendering updates bone matrices before drawing. The headless checker must do the same before skin bounds.
+  const updatePose = () => {
+    view.scene.updateMatrixWorld(true);
+    view.scene.traverse(node => { if (node.isSkinnedMesh) node.skeleton.update(); });
+  };
   const fps = spec.animation?.fps ?? 24;
   const frames = spec.animation?.frames ?? 1;
   const moving = new Set([
     ...(spec.objects ?? []).filter((o) => o.keyframes?.length).map((o) => o.id),
     ...Object.keys(spec.ground_paths ?? {}).filter((k) => !k.startsWith('camera')).map((k) => k.replace(/^object:/, '')),
+    ...(spec.choreography?.tracks ?? []).filter(t=>!t.target.startsWith('camera')).map(t=>t.target.split(':')[1]),
   ]);
+  view.draw(1);
+  updatePose();
   const items = (spec.objects ?? []).filter((o) => !SKIP.has(o.kind)).map((entry) => {
     const node = view.scene.children.find((child) => child.name === entry.id);
     if (!node) return null;
-    view.draw(1);
     const box = localBox(THREE, node);
     if (box.isEmpty()) return null;
-    return { id: entry.id, kind: entry.kind, node, box, moving: moving.has(entry.id) };
+    return { id: entry.id, kind: entry.kind, node, box, articulated: Boolean(entry.articulations?.length), moving: moving.has(entry.id) };
   }).filter(Boolean);
   const pairs = [];
   for (let i = 0; i < items.length; i++) {
@@ -120,9 +127,11 @@ async function main() {
   const size = new THREE.Vector3();
   for (let frame = 1; frame <= frames; frame++) {
     view.draw(frame);
+    updatePose();
     const obb = new Map();
     for (const item of items) {
       item.node.updateMatrixWorld(true);
+      if (item.kind === 'actor' || item.kind === 'motorcycle' || item.articulated) item.box = localBox(THREE, item.node);
       obb.set(item.id, {
         solid: worldObb(THREE, OBB, item.box, item.node.matrixWorld),
         near: clearance ? worldObb(THREE, OBB, item.box, item.node.matrixWorld, clearance / 2) : null,

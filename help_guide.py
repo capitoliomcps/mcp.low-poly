@@ -4,9 +4,74 @@ from copy import deepcopy
 from typing import Literal
 
 
-HelpTopic = Literal["start", "environment", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
+HelpTopic = Literal["start", "environment", "architecture", "crowds", "assets", "choreography", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
 
 _TOPICS = {
+    "choreography": {
+        "title": "Coordenar ações e continuidade",
+        "summary": "Dirija o que prepara cada ação, quando ela acontece e o que continua depois, no mesmo relógio da cena.",
+        "steps": [
+            "Descreva os acontecimentos e as condições que devem permanecer: quem participa, quantos elementos existem, identidade aprovada, exclusões e estado final. Use plano contínuo e lente fixa quando fizerem parte da sua direção.",
+            "O agente consulta o método e o inventário, divide os acontecimentos em Preparação, Ação e Consequência e planeja os movimentos nos segundos do vídeo final. Não é preciso escrever código ou preencher dados técnicos no chat.",
+            "O planejamento não grava a cena. Ao pedir para aplicar, o contrato é salvo na revisão atual e sobrepõe a animação autoral. As escolhas Clay/Color e os percursos existentes são preservados; um movimento conflitante com um percurso precisa ser resolvido explicitamente.",
+            "Passagens pela casa precisam de porta/janela com vão real e espaço interior. Há um gerador de parede com abertura e folha articulada opcional. Juntas movem partes de uma malha pelo pivô; poses de piloto podem abaixar, levantar e inclinar o corpo mantendo os apoios.",
+            "No painel Coreografia, vá aos momentos de preparação, ação e consequência. Conferir momentos analisa leitura, oclusão por amostras, tamanho no quadro, folgas aproximadas, lente e velocidades. Peça também capturas desses instantes pelo chat.",
+            "A continuidade protege identidades e quantidades. Se você pedir mudar uma característica aprovada, o agente redefine somente a referência autorizada. Retirar o contrato volta aos movimentos autorais, sem apagar os objetos ou trajetos.",
+            "Exporte a revisão conferida: MP4 e prompt.txt incluem cenário, identidades, aparência, ações, referências, condições e cards de câmera. O motor não faz física automática; folgas precisas e qualidade artística exigem inspeção visual.",
+        ],
+        "examples": ["A câmera desce, passa pela porta aberta, nivela dentro da casa e sai pela janela. Mantenha o mesmo plano e a lente.",
+                     "O carrinho começa a atravessar antes da personagem chegar e continua depois que ela passa. Mostre a folga no instante decisivo.",
+                     "Confira os momentos importantes e me mostre as imagens antes de exportar."],
+        "tools": ["get_low_poly_choreography_method", "plan_low_poly_choreography", "configure_low_poly_choreography", "get_low_poly_choreography", "check_low_poly_choreography", "plan_low_poly_opening"],
+        "next": {"topic":"export","action":"Confira os acontecimentos e exporte a revisão escolhida."},
+    },
+    "assets": {
+        "title": "Vegetação e veículos com forma definida",
+        "summary": "Escolha uma família reconhecível, preserve suas proporções e confira a silhueta na prévia.",
+        "steps": [
+            "Consulte as regras por categoria. Identifique o que distingue o elemento na referência antes de escolher sua geometria.",
+            "Para árvores, use kind=tree com vegetation: species broadleaf (copa larga), conifer (conífera) ou palm (palmeira), height, crown_width, trunk_radius e seed. O motor constrói tronco, ramificação e copa próprios da família. Use escala uniforme; os parâmetros de proporção são validados.",
+            "Posicione as raízes na altura do solo, varie a semente e dimensões dentro da família e preserve circulação e afastamento das fachadas. O perfil não identifica automaticamente solo, espécies da foto nem obstáculos.",
+            "Para veículos, reutilize os modelos montados: car com sedan/taxi/utility, bus, truck com flatbed ou motorcycle com amber. Mantenha escala uniforme, confira rodas no piso e oriente a frente pelo sentido da pista. Use malha autoral para outra categoria.",
+            "Confira de frente, de perfil e na câmera final. Revise proporções, sustentação, contato com o chão e materiais. Os avisos estruturais ajudam a achar deformações; a avaliação da beleza e da fidelidade exige olhar a prévia.",
+        ],
+        "examples": ["Adicione palmeiras Color com alturas variadas, troncos proporcionais e espaço livre na calçada.",
+                     "Use um sedan da biblioteca em escala uniforme e confira as rodas e o perfil antes de animar."],
+        "tools": ["get_low_poly_asset_rules", "get_low_poly_capabilities", "revise_low_poly_scene", "check_low_poly_contacts"],
+        "next": {"topic": "crowds", "action": "Confira os espaços de circulação antes de acrescentar pessoas."},
+    },
+    "crowds": {
+        "title": "Multidões reproduzíveis",
+        "summary": "Dirija transeuntes por corredores, densidade, velocidades e afastamento, com uma semente repetível.",
+        "steps": [
+            "Termine a implantação arquitetônica primeiro. Consulte a receita e declare os corredores caminháveis, largura e faixas. O gerador pode aproveitar os corredores de uma receita arquitetônica; cenas autorais exigem áreas explícitas.",
+            "Planeje com plan_low_poly_crowd: escolha count ou density (pessoas por metro quadrado), seed, speed_range em metros por segundo, scale, minimum_spacing e edge_clearance em metros. Faixas em sentidos opostos exigem largura suficiente. A densidade é convertida para uma quantidade resolvida e salva.",
+            "Declare obstáculos circulares adicionais para malhas autorais e cenários-base. O planejador reserva espaço para pessoas e veículos nativos existentes e para árvores, usando envelopes conservadores de movimento; ele não interpreta livremente a malha de uma casa.",
+            "O gerador distribui anatomias Body-kun originais, cores, alturas, velocidades e partidas independentes. A passada acompanha a distância percorrida. A mesma receita e versão do algoritmo repetem a distribuição.",
+            "Quando não couber a quantidade pedida, o plano explica o limite e não publica uma multidão parcial. Ajuste os corredores, a duração, a quantidade ou o afastamento. Use generate_low_poly_crowd com a revisão de origem e a aparência já escolhida.",
+            "Leia a receita com get_low_poly_crowd para ajustar apenas aquele grupo. Confira início, meio e fim e verifique contatos no restante do ambiente. O método audita afastamento em todos os quadros-fonte; não é uma simulação física ou navegação autônoma.",
+        ],
+        "examples": ["Planeje 80 transeuntes nas duas calçadas, em sentidos opostos, preservando a pista vazia.",
+                     "Mantenha a semente da multidão e reduza a velocidade sem alterar arquitetura e câmera."],
+        "tools": ["plan_low_poly_crowd", "generate_low_poly_crowd", "get_low_poly_crowd", "get_low_poly_architecture", "check_low_poly_contacts"],
+        "next": {"topic": "trajectory", "action": "Confira o movimento e depois dirija a câmera."},
+    },
+    "architecture": {
+        "title": "Arquitetura reproduzível",
+        "summary": "Converta a referência em uma receita de implantação, volumes, fachadas, coberturas e câmera.",
+        "steps": [
+            "Leia a referência: registre silhueta, vazios, marcos, ritmo de fachada, materiais e perspectiva. Separe o que foi visto das exigências do diretor e das dimensões estimadas.",
+            "Planeje sem gravar: o método sugere uma rua ou pátio a partir da descrição; posições específicas usam layout custom com volumes e marcos identificados. Se a referência não foi descrita, o MCP pede observações em vez de inventar uma leitura da foto.",
+            "Ajuste largura, comprimento, alturas, lotes, recuos, cobertura, estilo, origem, direção, escala e câmera. Uma semente fixa repete as variações. Declare scale_basis=measured só com uma referência métrica informada pelo diretor.",
+            "Gere a arquitetura após o pedido para criar. O motor constrói as massas, as fachadas articuladas e os detalhes recorrentes. Pessoas e veículos são dirigidos depois. A aparência segue a escolha Clay/Color.",
+            "Confira a imagem: a validação da receita não prova fidelidade à fotografia. Inspecione o foco, a silhueta, as proporções e a luz. Interiores atravessáveis e estruturas fora do repertório pedem modelagem autoral adicional.",
+            "A receita fica salva na cena. Leia-a, altere os parâmetros e regenere com a revisão de origem: apenas seus objetos são reconstruídos. Outros elementos e trajetórias permanecem; a câmera só muda com update_camera=true.",
+        ],
+        "examples": ["Planeje uma avenida antiga com fachadas altas, sem pessoas nem carros, a partir desta referência.",
+                     "Na receita atual, aumente a largura da avenida e mantenha a câmera e os demais elementos."],
+        "tools": ["get_low_poly_architecture_method", "plan_low_poly_architecture", "generate_low_poly_architecture", "get_low_poly_architecture"],
+        "next": {"topic": "trajectory", "action": "Confira a arquitetura antes de dirigir circulação e câmera."},
+    },
     "updates": {
         "title": "Verificar atualização",
         "summary": "Confira a versão disponível e leia o que mudou antes de atualizar.",
@@ -117,7 +182,7 @@ _TOPICS = {
         "steps": [
             "Confira o início, o momento decisivo e o final na reprodução. A exportação usa a câmera ativa e a revisão indicada.",
             "No painel, clique em Exportar MP4 junto aos controles de reprodução. Aguarde a mensagem MP4 pronto. O local do arquivo aparece abaixo; Baixar MP4 fica disponível quando o aplicativo oferece downloads.",
-            "Peça um PNG para uma imagem do primeiro quadro, ou um MP4 para o clipe completo. Diga a duração e o formato desejados para que o modelo ajuste a cena antes de exportar.",
+            "Peça um PNG para uma imagem do primeiro quadro, ou um MP4 para o clipe completo. Diga a duração e o formato desejados para que o modelo ajuste a cena antes de exportar. O prompt.txt inclui o roteiro da cena e os cards de câmera; contratos de coreografia acrescentam ações, referências e continuidade.",
             "O exportador captura os quadros no navegador e codifica MP4 H.264 sem áudio. A duração é o número de quadros dividido pela cadência.",
             "Use o arquivo entregue como referência em uma IA de vídeo que aceite esse tipo de entrada. Cada revisão conserva seus próprios arquivos.",
         ],

@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -36,6 +37,15 @@ from appearance import AppearanceDrafts, appearance_summary, change_appearance, 
 from camera_moves import (CardId, CardStore, CardText, Language, Library, Move, MoveId, Seconds, compile_prompt,
                           deck_state, suggest, write_prompt)
 from composition import SceneSubject, Setting, compose, recorded_request, visual_review
+from architecture_spec import ArchitectureParameters
+from architecture import architecture_method, plan_architecture, architecture_scene, architecture_objects, architecture_review
+from crowd_spec import CrowdParameters
+from crowds import generate_crowd
+from asset_rules import asset_method
+from choreography_spec import ChoreographyPlan, ChoreographyRecord
+from choreography import (choreography_method, compile_choreography, prepare_choreography, structural_review,
+                          event_timeline, scene_story_prompt)
+from functional_spaces import OpeningParameters, opening_objects
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -46,6 +56,8 @@ EXAMPLES = {
     "cidade-em-movimento": "Rua facetada com moto, piloto, tráfego, andaime e câmera contínua.",
     "observatorio-das-mares": "Arquitetura costeira desenhada com planos facetados e materiais próprios.",
     "urban-take": "Exemplo compacto de trajetória com objetos e câmera animados.",
+    "coreografia-porta": "Plano contínuo com porta de vão real, folha articulada, entrada de câmera e folgas declaradas.",
+    "coreografia-produto": "Ensaio de produto com evento causal, identidade protegida, velocidade e leitura no quadro.",
 }
 
 
@@ -85,6 +97,33 @@ mcp = MCPServer(
         "gera detalhes recorrentes, câmera e prévia, e devolve uma revisão visual. Para um assunto fora dos "
         "modelos internos, envie subjects com o mínimo de identidade e posição; use create_low_poly_scene "
         "quando for necessária geometria autoral. Corrija avisos da revisão visual antes de declarar a cena pronta. "
+        "Para arquitetura reproduzível a partir de referência, use get_low_poly_architecture_method e "
+        "plan_low_poly_architecture; separe observed_features de medidas assumidas. Não invente uma leitura de imagem. "
+        "Use generate_low_poly_architecture para executar os parâmetros resolvidos. Mesma receita, versão e semente "
+        "geram os mesmos volumes e fachadas. Consulte get_low_poly_architecture antes de refinar uma receita existente. "
+        "Implantação, recuos, alturas, ritmo de fachada e cobertura vêm antes de pessoas e veículos. "
+        "A revisão estrutural não certifica fidelidade à foto: inspecione a prévia e corrija as proporções relevantes. "
+        "Depois da arquitetura, para multidões use plan_low_poly_crowd e generate_low_poly_crowd. Informe quantidade "
+        "ou densidade, corredores, sentidos, velocidades, afastamentos, obstáculos e semente. Sem corredores "
+        "declarados, leia a receita arquitetônica ou descreva areas explicitamente; não adivinhe pela caixa de uma malha. "
+        "Se a quantidade não couber, ajuste os parâmetros; não publique uma multidão parcial como se estivesse completa. "
+        "Para vegetação e veículos consulte get_low_poly_asset_rules. Escolha uma família reconhecível, preserve "
+        "proporções e sustentação e só varie parâmetros permitidos. Vegetação usa kind=tree com vegetation e "
+        "escala uniforme; veículos reutilizam variantes nativas com rodas/eixos montados e escala uniforme. "
+        "Não substitua árvores urbanas por cones ou veículos por caixas genéricas. Fora do catálogo, modele "
+        "a silhueta autoral e inspecione perfil, frente, suporte no piso e integração com o cenário. "
+        "Para ações sincronizadas use get_low_poly_choreography_method e plan_low_poly_choreography. "
+        "Declare preparação, instante decisivo e consequência, participantes, cues em segundos do vídeo final, "
+        "identidades e quantidades protegidas. configure_low_poly_choreography publica o contrato sem reescrever "
+        "as animações autorais. Trechos de um plano contínuo pertencem à mesma câmera; não crie várias câmeras "
+        "só porque a descrição enumera ângulos sucessivos. Plano contínuo, lente fixa e números são escolhas do projeto. "
+        "Use juntas locais de malhas e poses de piloto para ações articuladas, sem alegar física automática. "
+        "Portas/janelas atravessadas precisam de vãos reais: plan_low_poly_opening gera a parede recortada e "
+        "folha opcional articulada; insira seu objeto via revise_low_poly_scene, com a escolha de aparência. "
+        "Antes de concluir/exportar, confira check_low_poly_choreography: momentos, oclusão, tamanho na imagem, "
+        "folgas aproximadas, lente e velocidade. Uma caixa não comprova passagem de centímetros. Não alegue "
+        "animação apenas por ter escrito o evento. Preserve o contrato em todas as revisões; redefina identidades "
+        "somente quando o usuário tiver pedido alterar a referência aprovada. A exportação inclui o roteiro completo. "
         "Antes da primeira cena ou referência de um projeto novo, permita escolher o nome e a pasta no painel. "
         "Consulte get_low_poly_project_location para saber o local e use configure_low_poly_project "
         "com a pasta escolhida pela pessoa, sem inventar outro local; projetos que já têm arquivos conservam sua pasta. "
@@ -108,7 +147,7 @@ mcp = MCPServer(
         "com o intervalo de tempo, e adicione o card com add_camera_card para ele aparecer no painel no tempo exato. "
         "O diretor pode retirar, editar ou desligar cards pelo chat ou pelo painel; use update_camera_card e remove_camera_card. "
         "Cards só entram no prompt.txt quando enabled=true. Para guardar um movimento novo do diretor, use save_camera_movement. "
-        "A exportação entrega o MP4 e o prompt.txt com os cards e seus tempos. "
+        "A exportação entrega MP4 e prompt.txt com roteiro, identidades, ações, referências e os cards habilitados com seus tempos. "
         "Trajetos salvos (até 10 por cena) guardam a rota exata de um alvo, ou a ausência de rota quando o movimento é "
         "autoral; use list/save/get/restore/remove_low_poly_trajectory. Salvar ou carregar não publica a cena; "
         "restore_low_poly_trajectory publica somente quando o diretor pedir para voltar a um trajeto e deve receber "
@@ -198,7 +237,7 @@ def low_poly_updates_resource() -> str:
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 def get_low_poly_help(topic: HelpTopic = "start") -> dict[str, object]:
-    """Ajuda guiada de uso. Escolha start, environment, trajectory, cameras, appearance, export, updates ou troubleshooting.
+    """Ajuda guiada de uso. Escolha start, environment, architecture, crowds, assets, choreography, trajectory, cameras, appearance, export, updates ou troubleshooting.
     Entrega passos, exemplos de conversa e a próxima ação para o tópico escolhido.
     """
     return guided_help(topic)
@@ -297,6 +336,8 @@ def describe_revision(path: Path) -> dict:
     result = read_json(path / "revision.json")
     if (path / "visual-review.json").is_file():
         result["visual_review"] = read_json(path / "visual-review.json")
+    if (path / "choreography-check" / "choreography-review.json").is_file():
+        result["choreography_review"] = read_json(path / "choreography-check" / "choreography-review.json")
     result["artifacts"] = {
         "scene_spec": artifact(path / "scene.json"),
         "viewer": artifact(path / "scene.html"),
@@ -307,6 +348,7 @@ def describe_revision(path: Path) -> dict:
         ("video", path / "video" / "scene.mp4"),
         ("video_first_frame", path / "video" / "preview.png"),
         ("prompt", path / "video" / "prompt.txt" if (path / "video" / "prompt.txt").is_file() else path / "prompt.txt"),
+        ("choreography_review", path / "choreography-check" / "choreography-review.json"),
     ):
         if file.is_file():
             result["artifacts"][key] = artifact(file)
@@ -317,11 +359,24 @@ def build_revision(
     project: str, scene_id: str, spec: SceneSpec, parent: str | None = None,
     direction: RecordedDirection | None = None,
     *, require_current: bool = False, appearance_request_id: str | None = None,
-    capture_preview: bool = False,
+    capture_preview: bool = False, allow_choreography_change: bool = False, rebaseline_choreography: bool = False,
 ) -> dict:
+    previous_spec = None
+    if parent:
+        previous_data = read_json(revision_path(project, scene_id, parent) / "scene.json")
+        if previous_data.get("choreography"):
+            previous_spec = SceneSpec.model_validate(previous_data)
+    if parent and (spec.choreography or previous_spec):
+        require_current = True
+    spec = prepare_choreography(spec, previous_spec, allow_change=allow_choreography_change, rebaseline=rebaseline_choreography)
     record = direction.for_publication("revise" if parent else "create") if direction else None
     revision = uuid4().hex[:12]
     with project_lock(workspace()):
+        current_head = latest_revision(project, scene_id)
+        if current_head and read_json(current_head / "scene.json").get("choreography"):
+            require_current = True
+            if parent != current_head.name:
+                raise ValueError("A cena atual tem um contrato protegido. Use a revisão atual; uma base antiga não pode retirar a continuidade.")
         path = workspace_path(project, scene_id, "revisions", revision)
         path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".building-", dir=path.parent) as staging:
@@ -348,6 +403,12 @@ def build_revision(
         if preview_error:
             review["status"] = "review"
             review["warnings"].append("A captura da prévia falhou; confira o navegador de renderização: " + preview_error)
+        if spec.choreography:
+            choreography_report = audit_choreography_revision(stage, spec, capture=capture_preview)
+            review["choreography"] = choreography_report
+            if choreography_report["status"] != "ready":
+                review["status"] = "review"
+                review["warnings"].extend(choreography_report["warnings"])
         write_json(stage / "visual-review.json", review)
         metadata = {
             "project": project,
@@ -368,8 +429,9 @@ def build_revision(
         lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if require_current:
-                newest = latest_revision(project, scene_id)
+            newest = latest_revision(project, scene_id)
+            protected_head = newest and read_json(newest / "scene.json").get("choreography")
+            if require_current or protected_head:
                 if newest is None or newest.name != parent:
                     raise ValueError("A cena recebeu outra revisão. Atualize o painel e confira o percurso antes de aplicar.")
             metadata["created_at"] = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -504,6 +566,10 @@ def get_low_poly_capabilities() -> dict:
     """Consulta cenas-base, geometrias, luzes, coordenadas e regras de animação."""
     return {
         "creative_direction": direction_guide(),
+        "architecture_method": architecture_method(),
+        "asset_rules": asset_method(),
+        "crowd_parameters": CrowdParameters.model_json_schema(),
+        "choreography_method": choreography_method(),
         "presets": list(get_args(Preset)),
         "object_kinds": list(get_args(Kind)),
         "lighting": list(get_args(Lighting)),
@@ -527,6 +593,373 @@ def get_low_poly_example(name: Slug) -> dict:
     if name not in EXAMPLES:
         raise ValueError("Escolha um exemplo listado por get_low_poly_capabilities.")
     return read_json(APP_DIR / "examples" / (name + ".json"))
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_architecture_method() -> dict[str, object]:
+    """Método arquitetônico independente do agente: observar, separar evidências/suposições, parametrizar,
+    modelar, conferir a prévia e guardar a receita. Não cria nem altera cenas."""
+    return {**architecture_method(), "parameter_schema": ArchitectureParameters.model_json_schema()}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_asset_rules(category: Literal["all", "vegetation", "vehicles", "characters"] = "all") -> dict[str, object]:
+    """Regras de qualidade por família: silhueta, construção, proporções, variação e implantação. Use antes de
+    inserir vegetação ou veículos. A biblioteca não certifica beleza automaticamente; confira o resultado visual."""
+    return asset_method(category)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_choreography_method() -> dict[str, object]:
+    """Método geral de preparação/ação/consequência, identidades, instantes exatos e leitura visual. Sem alterar cenas."""
+    return {**choreography_method(), "parameter_schema": ChoreographyPlan.model_json_schema()}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def plan_low_poly_opening(parameters: OpeningParameters | None = None) -> dict[str, object]:
+    """Planeja parede com vão real de porta, janela ou passagem, folha articulada opcional e índices de peças.
+    Não insere objetos. Use o objeto devolvido numa criação/revisão autorizada, respeitando Clay/Color.
+    Dimensões do vão são livres; portal descreve a geometria inicial, sem prometer navegação ou física."""
+    result=opening_objects(parameters or OpeningParameters())
+    return {**result,"object":result["object"].model_dump(mode="json"),
+            "parameter_schema":OpeningParameters.model_json_schema(),"next_tool":"revise_low_poly_scene"}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def plan_low_poly_choreography(scene_id: Slug, project: Slug = "default", plan: ChoreographyPlan | None = None) -> dict[str, object]:
+    """Planeja eventos sincronizados sem publicar. Tempos em segundos do vídeo final; cues dirigem canais dos
+    participantes, identidades/contagens protegem a continuidade. Sem plan, lê inventário e método para o agente
+    preencher a partir do chat. Não atribua os números do exemplo original a qualquer projeto."""
+    path=latest_revision(project,scene_id)
+    if path is None:raise ValueError("Cena não encontrada neste projeto.")
+    scene=SceneSpec.model_validate(read_json(path/"scene.json"))
+    result={"project":project,"scene_id":scene_id,"base_revision":path.name,
+            "duration":scene.animation.frames/scene.animation.fps,"appearance":appearance_summary(scene),
+            "inventory":[{"target":"object:"+o.id,"kind":o.kind,"parts":len(o.parts),"joints":[j.id for j in o.articulations],
+                          "rider_target":"rider:"+o.id if o.rider else None} for o in scene.objects],
+            "camera_targets":["camera",*("camera:"+c.id for c in scene.cameras)]}
+    if plan is None:
+        return {**result,"status":"needs_plan","method":choreography_method(),
+                "parameter_schema":ChoreographyPlan.model_json_schema(),"next_tool":"plan_low_poly_choreography"}
+    record=compile_choreography(scene,plan,scene.choreography)
+    staged=scene.model_copy(update={"choreography":record})
+    return {**result,"status":"ready","plan":plan.model_dump(mode="json"),"timeline":event_timeline(plan,scene.animation),
+            "tracks":[{"target":t.target,"keys":len(t.keys)} for t in record.tracks],
+            "review":structural_review(staged),"next_tool":"configure_low_poly_choreography",
+            "note":"Plano estruturalmente válido; confira no motor antes de declarar a cena pronta."}
+
+
+@mcp.tool()
+async def configure_low_poly_choreography(
+    scene_id: Slug, base_revision: Revision, project: Slug = "default", plan: ChoreographyPlan | None = None,
+    clear: bool = False, rebaseline: bool = False, identity_updates: list[ObjectChanges] | None = None,
+    request: RequestText = "Configurar a coreografia dirigida pelo usuário.",
+) -> dict[str, object]:
+    """Publica o contrato autorizado, protegido pela revisão atual. clear retira só a sobreposição e volta à
+    animação autoral. rebaseline redefine identidades aprovadas SOMENTE se o usuário pediu essa alteração;
+    não use para contornar um aviso. Nenhuma trajetória ou objeto é removido silenciosamente."""
+    if (plan is None)==(not clear):raise ValueError("Informe plan ou clear=true, exclusivamente.")
+    if clear and rebaseline:raise ValueError("Retirar o contrato não exige redefinir identidades.")
+    if identity_updates and (not rebaseline or clear):raise ValueError("Mudanças de identidade exigem plan e rebaseline=true, na mesma revisão autorizada.")
+    base=revision_path(project,scene_id,base_revision)
+    if latest_revision(project,scene_id)!=base:raise ValueError("A cena recebeu outra revisão. Releia a coreografia antes de aplicar.")
+    scene=SceneSpec.model_validate(read_json(base/"scene.json"))
+    if identity_updates:
+        allowed={"kind","scale","variant","color","actor","rider","parts","vegetation","articulations","appearance"}
+        edits={edit.id:edit for edit in identity_updates}
+        if len(edits)!=len(identity_updates):raise ValueError("Informe cada identidade uma única vez.")
+        existing={o.id for o in scene.objects}
+        if set(edits)-existing:raise ValueError("Atualize apenas identidades de objetos existentes.")
+        objects=[]
+        for item in scene.objects:
+            if item.id not in edits:objects.append(item.model_dump(mode="json"));continue
+            data=edits[item.id].model_dump(mode="json",exclude_unset=True)
+            if set(data)-allowed-{"id"}:raise ValueError("identity_updates aceita apenas características de identidade; dirija movimento por cues ou revisão autoral.")
+            objects.append({**item.model_dump(mode="json"),**data})
+        scene=SceneSpec.model_validate({**scene.model_dump(mode="json"),"objects":objects})
+    scene.choreography=compile_choreography(scene,plan,scene.choreography,rebaseline=rebaseline) if plan else None
+    direction=RecordedDirection(request=request,
+        brief=DirectionBrief(action="revise",intent="Dirigir os acontecimentos com continuidade reproduzível.",
+            change="Retirar sobreposição." if clear else "Aplicar o contrato de acontecimentos e condições de continuidade.",
+            preserve="Manter objetos, câmera, trajetórias autorais, relógio e aparência.",
+            check="Conferir preparação, ação e consequência nos momentos marcados."))
+    result=await asyncio.to_thread(build_revision,project,scene_id,scene,base_revision,direction,
+        require_current=True,capture_preview=True,allow_choreography_change=True,rebaseline_choreography=rebaseline)
+    return {**result,"status":"ready" if not scene.choreography or result["choreography_review"]["status"]=="ready" else "needs_refinement"}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_choreography(scene_id: Slug, project: Slug = "default", revision: Revision | None = None) -> dict[str, object]:
+    """Lê o contrato, a versão, os alvos e os momentos salvos. Sem publicar nem gerar mídia."""
+    path=revision_path(project,scene_id,revision) if revision else latest_revision(project,scene_id)
+    if path is None:raise ValueError("Cena não encontrada neste projeto.")
+    scene=SceneSpec.model_validate(read_json(path/"scene.json"))
+    return {"project":project,"scene_id":scene_id,"revision":path.name,
+            "choreography":scene.choreography.model_dump(mode="json") if scene.choreography else None,
+            "timeline":event_timeline(scene.choreography.plan,scene.animation) if scene.choreography else [],
+            "review":describe_revision(path).get("choreography_review",structural_review(scene))}
+
+
+def expected_choreography_checks(scene: SceneSpec) -> list[dict]:
+    plan=scene.choreography.plan
+    expected=[{"kind":"numeric_inputs"}]
+    for event in plan.events:
+        expected.extend({"kind":"event_moment","event_id":event.id,"phase":phase,"at":at}
+            for phase,at in (("setup",event.setup_at),("action",event.at),("aftermath",event.resolve_at)))
+    expected.extend({"kind":"visibility","target":r.target,"at":r.at} for r in plan.visibility)
+    expected.extend({"kind":"clearance","target":r.a+" / "+r.b,"at":r.at} for r in plan.clearances)
+    expected.extend({"kind":"motion","target":r.target,"start":r.start,"end":r.end} for r in plan.motions)
+    rules=plan.continuity
+    if rules.continuous_take:expected.extend({"kind":kind} for kind in ("continuous_camera","camera_finite","camera_direction","camera_motion","camera_clearance"))
+    if rules.fixed_lens is not None:expected.append({"kind":"fixed_lens"})
+    if rules.max_camera_speed is not None:expected.append({"kind":"camera_speed"})
+    if rules.max_camera_turn_rate is not None:expected.append({"kind":"camera_turn"})
+    if any(t.target.startswith("rider:") for t in scene.choreography.tracks):expected.append({"kind":"rider_anchors"})
+    return expected
+
+
+def audit_choreography_revision(path: Path, scene: SceneSpec, capture: bool = False) -> dict:
+    structural=structural_review(scene)
+    if not scene.choreography:return structural
+    destination=path/"choreography-check"
+    if destination.is_symlink():raise ValueError("A pasta de conferência não pode ser um vínculo simbólico.")
+    destination.mkdir(parents=True,exist_ok=True)
+    scene_hash=hashlib.sha256((path/"scene.json").read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix=".choreography-",dir=path) as temporary:
+        stage=Path(temporary)
+        arguments=["--spec",str(path/"scene.json"),"--out",str(stage)]
+        arguments.extend(["--viewer",str(path/"scene.html")] if capture else ["--numeric"])
+        try:
+            engine=json.loads(run_node("check-choreography.mjs",*arguments,timeout=180))
+            if (not isinstance(engine,dict) or engine.get("version")!="choreography-review/1" or engine.get("applicable") is not True
+                    or engine.get("status") not in {"ready","review"}
+                    or not isinstance(engine.get("checks"),list) or not engine["checks"]
+                    or not isinstance(engine.get("warnings"),list) or any(not isinstance(w,str) for w in engine["warnings"])
+                    or not isinstance(engine.get("captures"),list)
+                    or any(not isinstance(c,dict) or type(c.get("ok")) is not bool
+                           or not isinstance(c.get("kind"),str) or not isinstance(c.get("message"),str) for c in engine["checks"])):
+                raise ValueError("Relatório incompleto; não há evidência suficiente para aprovar a conferência.")
+            for required in expected_choreography_checks(scene):
+                if not any(all(c.get(k)==v for k,v in required.items()) for c in engine["checks"]):
+                    raise ValueError("A conferência omitiu um critério declarado: "+required["kind"])
+            warnings=list(dict.fromkeys([*structural["warnings"],*engine["warnings"]]))
+            failed=any(c["ok"] is False for c in engine["checks"])
+            if engine["status"]=="review" and not warnings:warnings.append("A conferência do motor tem pontos inconclusivos; inspecione os momentos.")
+            result={**engine,"status":"review" if warnings or failed or engine["status"]=="review" else "ready",
+                    "checks":[*structural["checks"],*engine["checks"]],"warnings":warnings,"engine_checked":True,"visual_inspected":False}
+            for item in result["captures"]:
+                if not isinstance(item,dict):raise ValueError("Captura inválida no relatório.")
+                name=item.get("path")
+                if not isinstance(name,str) or not re.fullmatch(r"moment-[0-9]+\.png",name) or not (stage/name).is_file():
+                    raise ValueError("Captura ausente ou caminho inválido no relatório.")
+            moments={at for event in scene.choreography.plan.events for at in (event.setup_at,event.at,event.resolve_at)}
+            moments.update(rule.at for rule in [*scene.choreography.plan.visibility,*scene.choreography.plan.clearances])
+            if capture and not moments.issubset({item.get("at") for item in result["captures"]}):
+                result["status"]="review"
+                result["warnings"].append("Faltam capturas de momentos declarados; a leitura visual não foi comprovada.")
+        except (RuntimeError,ValueError,TypeError) as exc:
+            result={**structural,"status":"review","engine_checked":False,
+                    "warnings":[*structural["warnings"],"Não foi possível conferir os momentos no motor: "+str(exc).splitlines()[0][:240]]}
+        result["scene_hash"]=scene_hash
+        lock=os.open(destination,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            if result["captures"]:
+                folder="captures-"+uuid4().hex[:12]
+                (destination/folder).mkdir()
+                for item in result["captures"]:
+                    shutil.copy2(stage/item["path"],destination/folder/item["path"])
+                    item["path"]=folder+"/"+item["path"]
+            elif (destination/"choreography-review.json").is_file():
+                previous=read_json(destination/"choreography-review.json")
+                if previous.get("scene_hash")==scene_hash:result["captures"]=previous.get("captures",[])
+            # Readers always see the complete previous or complete new report, including during polling/export.
+            pending=destination/(".report-"+uuid4().hex+".json")
+            write_json(pending,result)
+            pending.replace(destination/"choreography-review.json")
+        finally:
+            os.close(lock)
+    return result
+
+
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}})
+async def check_low_poly_choreography(
+    scene_id: Slug, revision: Revision, project: Slug = "default", capture: bool = True,
+) -> dict[str, object]:
+    """Confere instantes, visibilidade/oclusão aproximada, tamanho, folga, lente e continuidade no motor real.
+    capture grava imagens de antes/durante/depois; false faz só a análise geométrica. Não publica revisão nem
+    certifica física ou beleza automaticamente. A conferência fica associada à revisão exata consultada."""
+    path=revision_path(project,scene_id,revision)
+    scene=SceneSpec.model_validate(read_json(path/"scene.json"))
+    report=await asyncio.to_thread(audit_choreography_revision,path,scene,capture)
+    return {"project":project,"scene_id":scene_id,"revision":revision,"choreography_review":report,
+            "artifacts":describe_revision(path)["artifacts"]}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def plan_low_poly_architecture(
+    request: RequestText, parameters: ArchitectureParameters | None = None,
+    observed_features: Annotated[list[Annotated[str, Field(min_length=1, max_length=1200)]], Field(max_length=30)] | None = None,
+) -> dict[str, object]:
+    """Converte a descrição em receita arquitetônica sem publicar. Para fotos, o agente lê a imagem e envia
+    observed_features; não trate uma foto sem escala como levantamento métrico. Modelos simples podem usar só
+    request descritivo; modelos avançados fornecem parâmetros explícitos. Ausência de informação pede observações,
+    não produz uma arquitetura genérica por adivinhação. A receita não acrescenta pessoas nem veículos."""
+    return plan_architecture(request, parameters, observed_features)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_architecture(scene_id: Slug, project: Slug = "default", revision: Revision | None = None) -> dict[str, object]:
+    """Lê a receita arquitetônica persistida, sua versão, semente, decisões e corredores caminháveis.
+    Estes corredores servem de referência espacial; a leitura não povoa a cena nem muda o trajeto da câmera."""
+    path = revision_path(project, scene_id, revision) if revision else latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto.")
+    spec = SceneSpec.model_validate(read_json(path / "scene.json"))
+    record = spec.architecture
+    return {"project": project, "scene_id": scene_id, "revision": path.name,
+            "recipe": record.model_dump(mode="json") if record else None,
+            "review": architecture_review(spec),
+            "walkable_areas": architecture_objects(record.parameters)[2] if record else [],
+            "note": "Cena sem receita arquitetônica; a geometria autoral existente foi preservada." if not record else
+                    "Altere os parâmetros da receita e use generate_low_poly_architecture com esta base_revision para regenerar."}
+
+
+@mcp.tool()
+async def generate_low_poly_architecture(
+    request: RequestText, project: Slug = "default", parameters: ArchitectureParameters | None = None,
+    observed_features: Annotated[list[Annotated[str, Field(min_length=1, max_length=1200)]], Field(max_length=30)] | None = None,
+    name: Slug = "arquitetura-dirigida", appearance: AppearanceMode | None = None,
+    scene_id: Slug | None = None, base_revision: Revision | None = None, update_camera: bool = False,
+) -> dict[str, object]:
+    """Gera implantação, volumes, recuos, coberturas e fachadas pelo método architecture/1, com prévia e receita
+    guardadas na cena. Só use quando o usuário pedir criar/alterar arquitetura. Para foto, envie observações visuais.
+    Repetir parâmetros+semente reproduz a geometria. Em revisão, leia get_low_poly_architecture e envie a receita
+    ajustada: só os objetos daquela receita são regenerados; câmera/movimentos/outros elementos são preservados.
+    update_camera=true troca a câmera principal somente se o diretor pedir. Appearance não respondida segue o fluxo
+    Clay/Color do MCP. Não publica fora da revisão de origem e não muda cenas autorais sem receita."""
+    if bool(scene_id) != bool(base_revision):
+        raise ValueError("Para revisar arquitetura, informe scene_id e base_revision juntos.")
+    original = None
+    if scene_id:
+        base = revision_path(project, scene_id, base_revision)
+        if latest_revision(project, scene_id) != base:
+            raise ValueError("A cena recebeu outra revisão. Leia a receita atual antes de regenerar.")
+        original = SceneSpec.model_validate(read_json(base / "scene.json"))
+        if original.architecture is None:
+            raise ValueError("Esta cena autoral não tem receita arquitetônica. Crie uma nova cena parametrizada; nada foi substituído.")
+        parameters = parameters or original.architecture.parameters
+        if observed_features is None:
+            observed_features = original.architecture.observed_features
+    plan = plan_architecture(request, parameters, observed_features)
+    if plan["status"] != "ready":
+        return plan
+    resolved = ArchitectureParameters.model_validate(plan["parameters"])
+    spec, walkable = architecture_scene(request, resolved, observed_features, name, appearance)
+    if original:
+        previous = set(original.architecture.object_ids)
+        existing = {o.id: o for o in original.objects}
+        collision = {o.id for o in spec.objects} & (set(existing)-previous)
+        if collision:
+            raise ValueError("IDs da receita conflitam com outros elementos: " + ", ".join(sorted(collision)))
+        for item in spec.objects:
+            if appearance is None and item.id in existing:
+                item.appearance = existing[item.id].appearance
+        data = original.model_dump(mode="json")
+        objects = [o for o in original.objects if o.id not in previous] + spec.objects
+        data.update(objects=[o.model_dump(mode="json") for o in objects], architecture=spec.architecture.model_dump(mode="json"))
+        live = {object_path_key(o.id) for o in objects} | {"camera", *("camera:"+c.id for c in original.cameras)}
+        data["ground_paths"] = {key: path for key,path in data["ground_paths"].items() if key in live}
+        if update_camera:
+            data["camera"] = spec.camera.model_dump(mode="json")
+        spec = SceneSpec.model_validate(data)
+        spec, new_ids = prepare_insertions(spec, set(existing))
+    else:
+        scene_id = f"{name[:34]}-{uuid4().hex[:12]}"
+        spec, new_ids = prepare_insertions(spec, set())
+    direction = RecordedDirection(request=request, brief=DirectionBrief(
+        action="revise" if original else "create", intent=request[:1200],
+        staging="Implantação, silhueta, fachada e cobertura construídas pela receita arquitetônica.",
+        form="Massas proporcionais, detalhes recorrentes por semente e IDs estáveis.",
+        cinematography="Câmera preservada na revisão, salvo pedido explícito para reenquadrar.",
+        change="Regenerar somente os objetos da receita arquitetônica." if original else None,
+        preserve="Manter os outros objetos, câmeras, trajetórias e relógio da cena." if original else None,
+        assumptions=plan["assumptions"], check="Inspecionar a prévia e conferir silhueta, proporções, vazios e luz da referência."))
+    if pending := await asyncio.to_thread(stage_appearance_choice, project, scene_id, spec, new_ids, base_revision, direction, True):
+        return pending
+    result = await asyncio.to_thread(build_revision, project, scene_id, spec, base_revision, direction,
+                                    require_current=bool(original), capture_preview=True)
+    return {**result, "status": "ready" if result["visual_review"]["status"] == "ready" else "needs_refinement",
+            "architecture": spec.architecture.model_dump(mode="json"), "walkable_areas": walkable,
+            "next_step": "Inspecione a imagem; ajuste a receita se a referência não estiver reconhecível."}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def plan_low_poly_crowd(scene_id: Slug, project: Slug = "default", parameters: CrowdParameters | None = None) -> dict[str, object]:
+    """Planeja uma multidão reproduzível sem publicar. Reutiliza os corredores da receita arquitetônica ou exige
+    areas com path XYZ e width em metros. Parâmetros: count ou density, seed, sentidos/faixas, speed_range em m/s,
+    scale uniforme, minimum_spacing, edge_clearance e obstáculos circulares declarados. Confere todo o relógio da
+    cena; se não couber, devolve needs_adjustment. O controle não é simulação autônoma nem substitui a inspeção visual."""
+    path = latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto.")
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    plan, _ = generate_crowd(scene, parameters)
+    return {**plan, "project": project, "scene_id": scene_id, "base_revision": path.name,
+            "next_tool": "generate_low_poly_crowd" if plan["status"] == "ready" else "plan_low_poly_crowd"}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_crowd(scene_id: Slug, project: Slug = "default", revision: Revision | None = None) -> dict[str, object]:
+    """Lê as receitas de multidão da cena. IDs de grupo permitem regenerar só aquela multidão e preservar as outras."""
+    path = revision_path(project, scene_id, revision) if revision else latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto.")
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    return {"project": project, "scene_id": scene_id, "revision": path.name,
+            "crowds": {key: record.model_dump(mode="json") for key, record in scene.crowds.items()}}
+
+
+@mcp.tool()
+async def generate_low_poly_crowd(
+    request: RequestText, scene_id: Slug, base_revision: Revision, project: Slug = "default",
+    parameters: CrowdParameters | None = None, appearance: AppearanceMode | None = None,
+) -> dict[str, object]:
+    """Publica a multidão que o diretor pediu, com Body-kuns male/female, rotas individuais e passada articulada.
+    Use o plano e sua base_revision. Mesmos parâmetros, seed e relógio reproduzem a distribuição. Um id existente
+    substitui só os atores daquele grupo. Preserve câmera/cenário/tempo; não force a quantidade quando o plano
+    devolver needs_adjustment. Appearance segue a regra persistente ou uma resposta explícita do usuário."""
+    base = revision_path(project, scene_id, base_revision)
+    if latest_revision(project, scene_id) != base:
+        raise ValueError("A cena recebeu outra revisão. Refaça o plano da multidão antes de aplicar.")
+    scene = SceneSpec.model_validate(read_json(base / "scene.json"))
+    plan, people = generate_crowd(scene, parameters)
+    if people is None:
+        return {**plan, "project": project, "scene_id": scene_id, "base_revision": base_revision}
+    group = plan["parameters"]["id"]
+    previous = scene.crowds.get(group)
+    owned = set(previous.object_ids) if previous else set()
+    before = {o.id: o for o in scene.objects}
+    for person in people:
+        person.appearance = appearance if appearance is not None else before[person.id].appearance if person.id in before else None
+    scene.objects = [o for o in scene.objects if o.id not in owned] + people
+    from crowd_spec import CrowdRecord
+    scene.crowds[group] = CrowdRecord.model_validate(plan["record"])
+    # The recipe owns its trajectories; old ground overrides must not displace its regenerated keyframes.
+    scene.ground_paths = {key: value for key, value in scene.ground_paths.items() if key not in owned}
+    scene = SceneSpec.model_validate(scene.model_dump(mode="json"))
+    scene, new_ids = prepare_insertions(scene, set(before))
+    direction = RecordedDirection(request=request, brief=DirectionBrief(action="revise",intent=request[:1200],
+        change=f"Gerar {len(people)} transeuntes na multidão {group} com receita crowd/1.",
+        preserve="Preservar arquitetura, câmeras, outros objetos e relógio da cena.",
+        assumptions=["Circulação calculada nos corredores e obstáculos explicitamente declarados."],
+        check="Conferir caminhada, sentidos, afastamentos e integração visual com o cenário."))
+    if pending := await asyncio.to_thread(stage_appearance_choice, project, scene_id, scene, new_ids, base_revision, direction, True):
+        return pending
+    result = await asyncio.to_thread(build_revision, project, scene_id, scene, base_revision, direction,
+                                    require_current=True, capture_preview=True)
+    return {**result, "status": "ready" if result["visual_review"]["status"] == "ready" else "needs_refinement",
+            "crowd": plan, "next_step": "Inspecione os momentos inicial, central e final e use check_low_poly_contacts para o restante da cena."}
 
 
 @mcp.tool()
@@ -751,6 +1184,8 @@ def director_state(project: str, scene_id: str | None, after_revision: str | Non
     if path:
         review_path = path / "visual-review.json"
         state["visual_review"] = read_json(review_path) if review_path.is_file() else None
+        choreography_path=path/"choreography-check"/"choreography-review.json"
+        state["choreography_review"]=read_json(choreography_path) if choreography_path.is_file() else None
         state["camera_cards"] = deck_state(CardStore(path.parent.parent).read(), revision_timing(path)["duration"])
         library = TrajectoryStore(path.parent.parent).read()
         state["saved_trajectories"] = {"version": library.version, "count": len(library.entries), "limit": TRAJECTORY_LIMIT}
@@ -1088,6 +1523,9 @@ def prompt_for_revision(project: str, scene_id: str, revision: str) -> tuple[Pat
     text = compile_prompt(scene_name=info["name"], revision=revision, width=info["width"], height=info["height"],
                           fps=info["fps"], frames=info["frames"], deck=CardStore(path.parent.parent).read(),
                           video_name=f"{scene_id}-{revision}.mp4")
+    scene_data=read_json(path/"scene.json")
+    if scene_data.get("name"):
+        text=scene_story_prompt(SceneSpec.model_validate(scene_data))+"\n"+text
     return path, text
 
 
@@ -1098,7 +1536,7 @@ def prompt_download(project: str, scene_id: str, revision: str, file: Path) -> d
 
 @mcp.tool(title="Gerar prompt.txt", meta={"ui": {"visibility": ["model", "app"]}})
 def export_camera_prompt(scene_id: Slug, revision: Revision, project: Slug = "default") -> dict[str, object]:
-    """Grava o prompt.txt da revisão com os cards incluídos e seus tempos, sem renderizar o vídeo."""
+    """Grava o prompt.txt com roteiro, aparência, continuidade, acontecimentos e cards incluídos, sem renderizar vídeo."""
     path, text = prompt_for_revision(project, scene_id, revision)
     folder = path / "video" if (path / "video" / "scene.mp4").is_file() else path
     file = write_prompt(folder, text)
@@ -1469,9 +1907,12 @@ def read_exported_video(project: Slug, scene_id: Slug, revision: Revision) -> by
 async def export_low_poly_scene(
     scene_id: Slug, revision: Revision, project: Slug = "default", video: bool = True,
 ) -> dict:
-    """Captura os quadros da revisão e grava PNG e MP4. Com vídeo, grava junto o prompt.txt dos cards de câmera.
+    """Captura os quadros da revisão e grava PNG e MP4. Com vídeo, grava o roteiro completo e cards no prompt.txt.
     Use video=false para obter só o PNG."""
     path = revision_path(project, scene_id, revision)
+    scene_data=read_json(path/"scene.json")
+    if scene_data.get("choreography"):
+        await asyncio.to_thread(audit_choreography_revision,path,SceneSpec.model_validate(scene_data),True)
     result = await asyncio.to_thread(render_revision, path, video)
     if video:
         file = exported_video_path(project, scene_id, revision)

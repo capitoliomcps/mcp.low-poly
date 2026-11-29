@@ -7,6 +7,7 @@ import { attachPathLibrary } from './path-library.js';
 import { attachProjectPicker } from './project-picker.js';
 import { attachAppearanceControls } from './appearance-controls.js';
 import { attachCameraCards } from './camera-cards.js';
+import { attachChoreographyControls } from './choreography-controls.js';
 import { version } from '../package.json';
 
 const app = new App({ name: 'Low Poly Director', version });
@@ -70,6 +71,11 @@ const cameraCards = attachCameraCards({
   call: async (name, args) => structured(await callTool(name, args, 30000)),
   seek: (seconds) => seekFrame(1 + seconds * fps),
   onChange: () => notifyDirectionContext(),
+});
+const choreographyControls = attachChoreographyControls({
+  panel, context: () => ({ project, scene_id: sceneId, revision, fps, pathEditing }),
+  call: async (name, args) => structured(await callTool(name, args, 120000)),
+  seek: (frame) => seekFrame(frame),
 });
 const releaseArtwork = attachEmptyMonitor(panel['empty-art']);
 const pathEditor = attachPathEditor({
@@ -209,6 +215,7 @@ function aspectLabel(width, height) {
 function status(text, online = false) {
   if (panel.connection.textContent !== text) panel.connection.textContent = text;
   panel.connection.dataset.connected = String(online);
+  choreographyControls.refresh(connected && online);
 }
 
 function message(element, text = '', error = false) {
@@ -226,6 +233,7 @@ function updateControls() {
   panel['export-mp4'].disabled = !connected || !viewer || !revision || exporting || pathEditing;
   appearanceControls.refresh(connected);
   cameraCards.setConnected(connected);
+  choreographyControls.refresh(connected && panel.connection.dataset.connected === 'true');
 }
 
 function resetExport() {
@@ -471,6 +479,7 @@ function setProject(name, pinnedScene) {
   projectPicker.reset();
   appearanceControls.reset();
   cameraCards.reset();
+  choreographyControls.reset();
   pathLibrary.reset();
   followScene = pinnedScene;
   scope += 1;
@@ -540,6 +549,7 @@ async function applyState(state) {
   projectPicker.update(state.project_location);
   appearanceControls.update(state);
   cameraCards.update(state);
+  choreographyControls.update(state);
   pathLibrary.update(state);
   if (Array.isArray(state.references)) {
     const nextReferences = state.references;
@@ -805,6 +815,7 @@ app.onteardown = () => {
   pathEditor.dispose();
   projectPicker.dispose();
   appearanceControls.dispose();
+  choreographyControls.dispose();
   releaseView();
   sizeObserver.disconnect();
   releaseArtwork();

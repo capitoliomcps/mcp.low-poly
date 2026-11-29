@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import maleAsset from './assets/body-kun-male.glb';
 import femaleAsset from './assets/body-kun-female.glb';
+import { walkingPose } from './walking.js';
 
 const assets = { male: maleAsset, female: femaleAsset };
 const templates = new Map();
@@ -331,6 +332,46 @@ export function buildRider(model, mounts, color = '#384655') {
   attach(head, helmet(baseColor), position(head), tilt);
   ridingSuit(bones, baseColor, model);
   group.updateMatrixWorld(true);
+  group.userData.lowPolyRider = true;
+  const rest = [...bones.values()].map(bone => ({ bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(), scale: bone.scale.clone() }));
+  const anchors = ['L', 'R'].flatMap(side => ['hand', 'foot'].map(name => ({
+    name: name + side, target: group.worldToLocal(position(bones.get(name + side))),
+    orientation: worldRotation(group).invert().multiply(worldRotation(bones.get(name + side))),
+  })));
+  const restHips = group.worldToLocal(position(pelvis));
+  group.userData.updateRider = ({ crouch = 0, rise = 0, lean = 0 } = {}) => {
+    for (const item of rest) {
+      item.bone.position.copy(item.position); item.bone.quaternion.copy(item.quaternion); item.bone.scale.copy(item.scale);
+    }
+    group.updateWorldMatrix(true, true);
+    if (crouch || rise || lean) {
+      const hipTarget = restHips.clone().add(point([crouch * .055 + rise * .10, rise * .10 - crouch * .045, Math.sin(lean * toRadians) * .025]));
+      pelvis.position.copy(pelvis.parent.worldToLocal(group.localToWorld(hipTarget)));
+      group.updateWorldMatrix(true, true);
+      const leaningAxis = axisX.clone().applyQuaternion(worldRotation(group));
+      setRotation(pelvis, new THREE.Quaternion().setFromAxisAngle(leaningAxis, lean * toRadians).multiply(worldRotation(pelvis)));
+      for (const name of ['spine01', 'spine02', 'chest']) bend(bones.get(name), crouch * 8);
+      group.updateWorldMatrix(true, true);
+      for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? -1 : 1;
+        const hand = anchors.find(anchor => anchor.name === 'hand' + side);
+        const foot = anchors.find(anchor => anchor.name === 'foot' + side);
+        const rootRotation = worldRotation(group);
+        reach(bones, ['upper_arm', 'elbow', 'forearm', 'hand'].map(name => name + side),
+          group.localToWorld(hand.target.clone()), point([-.30, -.57, sign * .83]).applyQuaternion(rootRotation));
+        setRotation(bones.get(hand.name), rootRotation.clone().multiply(hand.orientation));
+        reach(bones, ['thigh', 'knee', 'shin', 'foot'].map(name => name + side),
+          group.localToWorld(foot.target.clone()), point([1, .09, sign * .65]).applyQuaternion(rootRotation));
+        setRotation(bones.get(foot.name), rootRotation.clone().multiply(foot.orientation));
+      }
+      group.updateWorldMatrix(true, true);
+    }
+    group.userData.riderAnchors = anchors.map(anchor => {
+      const target = group.localToWorld(anchor.target.clone()), actual = position(bones.get(anchor.name));
+      return { name: anchor.name, target: target.toArray(), actual: actual.toArray(), error_m: target.distanceTo(actual) };
+    });
+  };
+  group.userData.updateRider();
   return group;
 }
 
@@ -345,5 +386,26 @@ export function buildStandingActor(model, color = '#52627a') {
     grip(bones, side, 0.24);
   }
   group.updateMatrixWorld(true);
+  // Reuse the original 63-bone rig. Cache each sagittal axis in its bone's rest frame, not an assumed bone roll.
+  const names = ['thighL', 'thighR', 'kneeL', 'kneeR', 'footL', 'footR', 'upper_armL', 'upper_armR'];
+  const joints = new Map(names.map(name => {
+    const bone = bones.get(name);
+    return [name, { bone, rest: bone.quaternion.clone(), axis: axisZ.clone().applyQuaternion(worldRotation(bone).invert()) }];
+  }));
+  const pelvis = bones.get('pelvis'), restPelvis = pelvis.position.clone();
+  const localUp = axisY.clone().applyQuaternion(worldRotation(pelvis.parent).invert());
+  const turn = new THREE.Quaternion();
+  group.userData.updateWalk = (distance, phase, moving) => {
+    const pose = walkingPose(distance, phase, moving);
+    const angles = {
+      thighL: pose.left, thighR: pose.right, kneeL: pose.leftKnee, kneeR: pose.rightKnee,
+      footL: -pose.left - pose.leftKnee, footR: -pose.right - pose.rightKnee,
+      upper_armL: -pose.left * .62, upper_armR: -pose.right * .62,
+    };
+    for (const [name, joint] of joints) {
+      joint.bone.quaternion.copy(joint.rest).multiply(turn.setFromAxisAngle(joint.axis, angles[name]));
+    }
+    pelvis.position.copy(restPelvis).addScaledVector(localUp, pose.bob);
+  };
   return group;
 }

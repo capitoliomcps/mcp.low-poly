@@ -13,6 +13,8 @@ from pydantic import Field
 
 from direction import DirectionBrief, RecordedDirection, RequestText
 from scene_spec import Camera, MeshPart, SceneData, SceneObject, SceneSpec, Slug
+from architecture import architecture_review
+from asset_rules import asset_warnings
 
 
 Setting = Literal["auto", "urban_street", "coastal_village", "homestead", "studio"]
@@ -208,7 +210,7 @@ def visual_review(spec: SceneSpec, request: str | None = None, preview: Path | N
                   inspection: dict | None = None) -> dict:
     """Objective checks only; a photograph's semantic fidelity still needs visual inspection."""
     text = plain(request or "")
-    warnings = []
+    warnings = asset_warnings(spec)
     kinds = [item.kind for item in spec.objects]
     if spec.preset == "studio" and not kinds and not re.search(r"\b(vazi[ao]|limp[ao]|empty|blank)\b", text):
         warnings.append("A cena não contém assunto modelado.")
@@ -254,4 +256,5 @@ def visual_review(spec: SceneSpec, request: str | None = None, preview: Path | N
         "subject_objects": len(kinds), "preset": spec.preset, "camera_defined": spec.camera is not None,
         "actors": kinds.count("actor"), "vehicles": sum(kind in {"car", "bus", "truck", "motorcycle"} for kind in kinds),
     }, "preview_metrics": metrics, "visibility": visibility, "warnings": warnings,
+            "architecture": architecture_review(spec),
             "scope": "Confere estrutura, exclusões explícitas e legibilidade básica da prévia; referências visuais exigem inspeção humana ou do agente."}

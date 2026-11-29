@@ -67,6 +67,51 @@ Os rascunhos orientam o agente na composição e permanecem disponíveis para re
 
 [Análise dos textos exibidos no vídeo](VIDEO-REFERENCE.md) · [Cena urbana](examples/cidade-em-movimento.json) · [Observatório costeiro](examples/observatorio-das-mares.json)
 
+## Método de arquitetura reproduzível
+
+O MCP oferece um método executável para arquitetura, acessível a qualquer agente. **Observar → separar evidências e suposições → parametrizar → modelar → conferir → guardar a receita.** A imagem precisa ser lida pelo agente: `observed_features` registra o que ele observou; o motor não finge extrair medidas ou reconhecer uma foto que não leu.
+
+- `get_low_poly_architecture_method`: etapas, limites e esquema dos parâmetros.
+- `plan_low_poly_architecture`: planeja sem publicar. Uma descrição reconhecível permite começar com apenas `request`; modelos mais avançados enviam os parâmetros completos.
+- `generate_low_poly_architecture`: gera ruas, pátios ou volumes customizados, com implantação, bases, recuos, coberturas, pilastras, cornijas e janelas. Não adiciona pessoas nem carros. A escolha Clay/Color continua obrigatória quando não estiver respondida.
+- `get_low_poly_architecture`: lê receita, versão do algoritmo, semente, observações, suposições e corredores caminháveis em metros.
+
+Os parâmetros incluem `layout`, `seed`, `origin`, `heading`, `scale`, `length`, `width`, `sidewalk_width`, `buildings_per_side`, `building_depth`, `height_range`, `floor_height`, `window_spacing`, `lit_window_fraction`, `setbacks`, `roof`, `style`, `camera_height`, `look_height`, `lens`, `volumes` e `landmarks`. Estilos: `masonry`, `modern`, `rural`; coberturas: `flat`, `gable`. A escala é estimada por padrão. `scale_basis="measured"` exige `scale_reference` com a referência informada pelo diretor.
+
+Mesma receita, versão `architecture/1` e semente geram os mesmos objetos. A receita é persistida no `scene.json`. Para regenerar, envie `scene_id`, `base_revision` e parâmetros ajustados: só os objetos da receita são reconstruídos; outros objetos, movimentos e câmera são preservados. `update_camera=true` permite reenquadrar quando solicitado. Cenas autorais antigas não são substituídas por esse gerador.
+
+A revisão mede a integridade e a repetibilidade da receita, **não certifica semelhança com a foto**. O agente ainda precisa conferir silhueta, hierarquia, proporções e luz na prévia. Portas desenhadas na fachada não implicam interiores atravessáveis; isso exige modelagem autoral adicional.
+
+## Multidões depois da arquitetura
+
+`plan_low_poly_crowd` planeja sem alterar a cena. `generate_low_poly_crowd` aplica o plano com a `base_revision` atual. `get_low_poly_crowd` recupera a receita por grupo. O método `crowd/1` guarda semente, parâmetros resolvidos e IDs; a mesma receita, relógio da cena e obstáculos reproduzem as posições e os movimentos.
+
+Defina `count` ou `density` (pessoas/m²), `areas` (corredores com caminho XYZ, largura em metros, faixas e sentido), `speed_range` (m/s), escala uniforme, variação de altura, afastamento e obstáculos circulares adicionais. Sem áreas explícitas, uma receita arquitetônica pode fornecer as calçadas. Cenas autorais e volumes customizados exigem corredores declarados. A densidade é convertida para uma quantidade resolvida na receita salva.
+
+O motor reutiliza Body-kuns originais masculino/feminino, com alturas, cores, velocidades, partidas e fases de passada individuais. A passada acompanha a distância. O planejamento confere todos os quadros-fonte e reserva envelopes conservadores de atores, veículos e árvores nativos existentes. Malhas autorais e cenários de presets precisam de obstáculos declarados; não há percepção autônoma da geometria. Se a quantidade não couber, retorna `needs_adjustment` e **não publica um grupo parcial**. A regeneração altera apenas o grupo identificado, preservando arquitetura, câmera, outros elementos e relógio. Clay/Color segue a regra persistente.
+
+## Vegetação e veículos com critérios de forma
+
+`get_low_poly_asset_rules` expõe o método por família: referência e silhueta → construção → variação controlada → implantação → conferência visual. Também está na ajuda guiada, nos tópicos `assets` e `crowds`.
+
+- **Vegetação:** `kind="tree"` com `vegetation` gera copa larga (`broadleaf`), conífera (`conifer`) ou palmeira (`palm`). Cada família tem construção própria de tronco, ramificação e copa/frondes. `height`, `crown_width`, `trunk_radius` e `seed` controlam a forma; a validação recusa proporções fora dos limites e escala não uniforme. O modelo apoia sua base no chão local. A implantação no terreno e os afastamentos são dirigidos pelo agente.
+- **Veículos:** use os modelos nativos com carroceria, cabine, vidros, rodas e eixos: `car` (`sedan`, `taxi`, `utility`), `bus`, `truck` (baú padrão ou `flatbed`) e `motorcycle` (`amber`). Varie cor e escala uniforme; outra categoria exige uma modelagem própria. A frente aponta para +X no ângulo zero. A revisão sinaliza deformação relevante por escala não uniforme e inclinação acentuada.
+- **Conferência:** veja perfil, frente e enquadramento final. Confira silhueta, sustentação, proporções, rodas/raízes no chão, circulação e materiais. As verificações estruturais não certificam beleza ou fidelidade à referência; a prévia precisa ser inspecionada antes de aprovar.
+
+Exemplo de árvore, em metros no sistema XYZ com Z para cima:
+
+```json
+{"id":"arvore-01","kind":"tree","location":[6,12,0],"scale":[1,1,1],"appearance":"color","vegetation":{"species":"broadleaf","height":6,"crown_width":4,"trunk_radius":0.2,"seed":41}}
+```
+
+## Acontecimentos, continuidade e vãos reais
+
+O método `choreography/1` coordena **preparação → ação → consequência** no relógio global da cena. Eventos têm participantes e movimentos explícitos; identidades, quantidades, lente e exclusões podem ser protegidas entre revisões. Juntas locais animam peças autorais e poses do piloto preservam os apoios no Body-kun. `plan_low_poly_opening` gera uma parede com vão real de porta, janela ou passagem, com folha articulada opcional.
+
+O painel **Coreografia** leva aos momentos de cada acontecimento e permite conferi-los sem publicar mudanças. A auditoria usa o motor real para verificar tamanho/oclusão aproximada, folgas por peça, lentes, velocidades, vínculos e passagens da câmera. A exportação reúne o roteiro da cena e os cards de câmera no `prompt.txt`. Não há simulação física automática ou certificação de beleza por um relatório numérico.
+
+[Fluxo completo, parâmetros e limites](CHOREOGRAPHY.md) · [Exemplo de porta](examples/coreografia-porta.json) · [Exemplo de produto](examples/coreografia-produto.json)
+
 ## Contatos entre objetos
 
 O motor não tem física. Carros, motos e personagens seguem keyframes e trajetórias desenhadas, e nada impede que um atravesse o outro. A ferramenta `check_low_poly_contacts` roda a mesma cena do painel quadro a quadro e compara as caixas orientadas de cada objeto, com os personagens Body-kun medidos na pose em que estão. Ela lista **possíveis contatos e seus tempos**, e também as passagens rentes, abaixo da folga pedida (0,3 m por padrão). São caixas aproximadas: um contato só é apontado quando a caixa orientada e a caixa alinhada aos eixos se sobrepõem no mesmo quadro. Formas côncavas, terreno em malha e peças articuladas ainda podem acusar contato sem toque real, então confira o quadro indicado antes de mudar a cena. A exportação faz a mesma conferência e mostra um aviso no painel. O vídeo é gerado mesmo assim, para o caso de o contato ser intencional.
@@ -79,7 +124,7 @@ Descreva o movimento com suas palavras, no chat ou no painel (**Movimentos de c�
 
 - **Cards com tempo.** Cada sugestão aceita vira um card com início e fim em segundos do vídeo final. O card aparece sobre o monitor exatamente no seu intervalo, e a barra de tempo marca onde cada um começa e termina.
 - **Incluir, retirar e editar.** Desmarque **No prompt** para tirar um card sem perdê-lo, use **Editar** para mudar o texto ou os tempos (o botão **agora** usa o tempo do monitor) e **Retirar** para apagá-lo. Tudo também funciona pelo chat.
-- **Entrega.** **Exportar MP4** grava `scene.mp4` e `prompt.txt` lado a lado. O texto lista só os cards incluídos, em ordem, com os tempos `[mm:ss.cc – mm:ss.cc]`. **Ver prompt.txt** gera o arquivo sem renderizar o vídeo.
+- **Entrega.** **Exportar MP4** grava `scene.mp4` e `prompt.txt` lado a lado. O texto inclui o roteiro da cena e os cards habilitados, em ordem, com os tempos `[mm:ss.cc – mm:ss.cc]`. **Ver prompt.txt** gera o arquivo sem renderizar o vídeo.
 - **Biblioteca.** A base inicial (`camera_library.json`) traz os nove movimentos do guia “Movimento de câmera” e movimentos extras, como drone em god view, drone em perseguição, tracking frontal baixo e câmera travada. Movimentos novos do diretor ficam em `camera-library.user.json`, na pasta de trabalho, e se somam à base. As sugestões aceitas também contam pontos e ganham prioridade com o uso.
 
 ## Instalação local
@@ -135,6 +180,14 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `open_low_poly_director` | Abre a interface e acompanha o projeto ou a cena indicada. |
 | `get_low_poly_project_location`, `configure_low_poly_project` | Consultam e escolhem a pasta de um projeto antes da primeira cena. |
 | `get_low_poly_capabilities` | Consulta o esquema de cena e o exemplo pronto. |
+| `get_low_poly_architecture_method`, `plan_low_poly_architecture` | Expõem o método e planejam a receita arquitetônica sem publicar. |
+| `generate_low_poly_architecture`, `get_low_poly_architecture` | Geram ou regeneram a arquitetura e recuperam sua receita e corredores. |
+| `plan_low_poly_crowd`, `generate_low_poly_crowd`, `get_low_poly_crowd` | Planejam, aplicam e leem grupos reproduzíveis de transeuntes. |
+| `get_low_poly_asset_rules` | Consulta critérios de forma para vegetação, veículos e personagens. |
+| `get_low_poly_choreography_method`, `plan_low_poly_choreography` | Expõem o método e planejam acontecimentos, movimentos e continuidade sem publicar. |
+| `configure_low_poly_choreography`, `get_low_poly_choreography` | Aplicam ou leem o contrato da revisão; retirar a sobreposição volta à animação autoral. |
+| `check_low_poly_choreography` | Confere momentos, leitura, folgas e movimento no motor real; pode capturar PNGs. |
+| `plan_low_poly_opening` | Gera uma parede com vão real e folha articulada opcional, sem inserir na cena. |
 | `get_low_poly_example` | Abre o roteiro 3D completo de um exemplo pelo nome. |
 | `create_low_poly_scene` | Compõe uma cena inicial e salva uma revisão. |
 | `revise_low_poly_scene` | Atualiza luz, câmera, tempo ou objetos de uma revisão identificada. |
@@ -149,7 +202,7 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `get_low_poly_appearance` | Consulta a aparência da cena, as escolhas individuais, a regra de novas inserções e os itens aguardando resposta. |
 | `set_low_poly_appearance` | Altera a cena, elementos por ID ou a regra Clay/Color, protegendo a revisão atual. |
 | `resolve_low_poly_appearance` | Responde às escolhas pendentes e publica o rascunho pronto sem gerar os objetos novamente. |
-| `export_low_poly_scene` | Gera o MP4, seu primeiro quadro e o `prompt.txt` dos cards de câmera. Use `video=false` para apenas o PNG. |
+| `export_low_poly_scene` | Gera MP4, primeiro quadro e `prompt.txt` com roteiro e cards de câmera. Use `video=false` para apenas o PNG. |
 | `suggest_camera_movement` | Procura na biblioteca o movimento que traduz a descrição e escreve a linha do prompt, com segunda câmera quando combina. |
 | `list_camera_movements`, `save_camera_movement` | Consultam a biblioteca e guardam movimentos novos do diretor. |
 | `get_camera_cards`, `add_camera_card`, `update_camera_card`, `remove_camera_card` | Leem, adicionam, editam (texto, tempos, inclusão no prompt) e retiram cards da cena. |

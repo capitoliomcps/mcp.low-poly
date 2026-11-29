@@ -104,6 +104,15 @@ class BoxGeometryTests(Workspace):
                                   {"id": "obstacle", "kind": "cube", "location": [0, 0, 3.8]}])
         self.assertEqual(contacts, {("tall", "obstacle")})
 
+    def test_translated_scaled_actor_is_measured_after_bone_matrices_update(self):
+        contacts, _ = self.check([
+            {"id": "person", "kind": "actor", "actor": {"model": "male"}, "location": [8, 4, 0],
+             "scale": [.55, .55, .55], "rotation_z": 90, "keyframes": still([8, 4, 0], 90)},
+            {"id": "real", "kind": "cube", "location": [8, 4, .45], "scale": [.12, .12, .15]},
+            {"id": "ghost", "kind": "cube", "location": [12.4, 6.2, .45], "scale": [.12, .12, .15]},
+        ], clearance=0)
+        self.assertEqual(contacts, {("person", "real")})
+
     def test_rotated_offset_part_is_found_where_it_is(self):
         contacts, _ = self.check([offset_mesh(), {"id": "obstacle", "kind": "cube", "location": [0, 5, 0]}])
         self.assertEqual(contacts, {("offset", "obstacle")})

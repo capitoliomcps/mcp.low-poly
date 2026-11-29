@@ -8,6 +8,14 @@
 !direction.py
 !direction_method.py
 !composition.py
+!architecture.py
+!architecture_spec.py
+!crowds.py
+!crowd_spec.py
+!asset_rules.py
+!choreography.py
+!choreography_spec.py
+!functional_spaces.py
 !paths.py
 !help_guide.py
 !updates.py

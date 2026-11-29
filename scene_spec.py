@@ -3,6 +3,9 @@
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from architecture_spec import ArchitectureRecord
+from crowd_spec import CrowdRecord
+from choreography_spec import Articulation, ChoreographyRecord
 
 
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,47}$")]
@@ -64,6 +67,23 @@ class BodyKun(SceneData):
     color: Color | None = None
 
 
+class Vegetation(SceneData):
+    species: Literal["broadleaf", "conifer", "palm"] = "broadleaf"
+    seed: Annotated[int, Field(ge=0, le=4294967295, strict=True)] = 1
+    height: Annotated[float, Field(ge=1, le=24)] = 5
+    crown_width: Annotated[float, Field(ge=.5, le=20)] = 3.4
+    trunk_radius: Annotated[float, Field(ge=.03, le=1)] = .14
+
+    @model_validator(mode="after")
+    def proportions(self):
+        low,high={"broadleaf":(.3,1.6),"conifer":(.2,.85),"palm":(.3,1.25)}[self.species]
+        if not self.height*low <= self.crown_width <= self.height*high:
+            raise ValueError(f"A largura de copa em {self.species} deve ficar entre {low:.0%} e {high:.0%} da altura; modele outra família de forma autoral.")
+        if not self.height*.008 <= self.trunk_radius <= min(self.height*.10,self.crown_width*.15):
+            raise ValueError("O tronco está desproporcional à altura ou à copa.")
+        return self
+
+
 class MeshPart(SceneData):
     vertices: list[Position] = Field(min_length=3, max_length=512)
     faces: list[list[Annotated[int, Field(ge=0, strict=True)]]] = Field(min_length=1, max_length=512)
@@ -94,6 +114,8 @@ class SceneObject(SceneData):
     variant: VehicleVariant | None = None
     rider: BodyKun | None = None
     actor: BodyKun | None = None
+    vegetation: Vegetation | None = Field(None, exclude_if=lambda value: value is None)
+    articulations: list[Articulation] = Field(default_factory=list, max_length=16, exclude_if=lambda value: not value)
     parts: list[MeshPart] = Field(default_factory=list, max_length=24)
     interpolation: Interpolation = "linear"
     keyframes: list[ObjectKeyframe] = Field(default_factory=list, max_length=240)
@@ -105,10 +127,18 @@ class SceneObject(SceneData):
             raise ValueError("O piloto Body-kun deve estar em um objeto motorcycle.")
         if self.actor and self.kind != "actor":
             raise ValueError("Configure a anatomia do Body-kun em um objeto actor.")
+        if self.vegetation and (self.kind != "tree" or len(set(self.scale)) != 1):
+            raise ValueError("Use vegetation só em kind=tree com escala uniforme, preservando tronco e copa.")
         if (self.kind == "actor" or self.rider) and len(set(self.scale)) != 1:
             raise ValueError("Use escala uniforme para preservar a anatomia do Body-kun.")
         if (self.kind == "mesh") != bool(self.parts):
             raise ValueError("Liste as peças em parts apenas em objetos do tipo mesh.")
+        if self.articulations:
+            indices=[i for joint in self.articulations for i in joint.parts]
+            if self.kind!="mesh" or max(indices)>=len(self.parts) or len(set(indices))!=len(indices):
+                raise ValueError("Juntas exigem peças existentes de uma malha; cada peça pertence a uma única junta.")
+            if len({j.id for j in self.articulations})!=len(self.articulations):
+                raise ValueError("Cada junta exige um ID distinto.")
         variants = {"car": {"sedan", "taxi", "utility"}, "truck": {"flatbed"}, "motorcycle": {"amber"}}
         if self.variant and self.variant not in variants.get(self.kind, set()):
             raise ValueError("A variante indicada não pertence a esse veículo.")
@@ -265,6 +295,9 @@ class SceneSpec(SceneData):
     palette: Palette = Field(default_factory=Palette)
     objects: list[SceneObject] = Field(default_factory=list, max_length=250)
     ground_paths: dict[PathTarget, GroundPath] = Field(default_factory=dict)
+    architecture: ArchitectureRecord | None = Field(None, exclude_if=lambda value: value is None)
+    crowds: dict[Slug, CrowdRecord] = Field(default_factory=dict, exclude_if=lambda value: not value, max_length=8)
+    choreography: ChoreographyRecord | None = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_objects(self):
@@ -310,6 +343,9 @@ class SceneChanges(SceneData):
     palette: Palette | None = None
     objects: list[SceneObject] | None = Field(default=None, max_length=250)
     ground_paths: dict[PathTarget, GroundPath] | None = None
+    architecture: ArchitectureRecord | None = None
+    crowds: dict[Slug, CrowdRecord] | None = None
+    choreography: ChoreographyRecord | None = None
 
 
 class ObjectChanges(SceneData):
@@ -325,6 +361,8 @@ class ObjectChanges(SceneData):
     variant: VehicleVariant | None = None
     rider: BodyKun | None = None
     actor: BodyKun | None = None
+    vegetation: Vegetation | None = None
+    articulations: list[Articulation] | None = Field(default=None, max_length=16)
     parts: list[MeshPart] | None = Field(default=None, max_length=24)
     interpolation: Interpolation | None = None
     keyframes: list[ObjectKeyframe] | None = Field(default=None, max_length=240)

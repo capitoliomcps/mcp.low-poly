@@ -8,6 +8,9 @@ import { buildRider, buildStandingActor } from './rider.js';
 import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
 import { applyAppearance, neutralColor } from './appearance.js';
 import { sampleGroundPath } from './ground-path.js';
+import { walkingPhase } from './walking.js';
+import { buildVegetation } from './vegetation.js';
+import { createChoreography, installArticulations } from './choreography.js';
 
 const TO_RADIANS = Math.PI / 180;
 const DEFAULT_PALETTE = {
@@ -23,7 +26,7 @@ function rotateObject(object, { pitch = 0, roll = 0, rotation_z = 0 }) {
 }
 
 function addMeshParts(parent, parts, fallbackColor) {
-  for (const part of parts) {
+  for (const [partIndex, part] of parts.entries()) {
     const positions = [];
     const vertices = part.vertices.map(([x, y, z]) => [x, z, -y]);
     for (const face of part.faces) {
@@ -44,6 +47,7 @@ function addMeshParts(parent, parts, fallbackColor) {
       side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.partIndex = partIndex;
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
   }
@@ -121,7 +125,7 @@ function makeKit(palette) {
     water: (parent, color) => box(parent, color ?? palette.water, [0, 0, -0.03], [1, 1, 0.06], false),
     ground: (parent, color) => box(parent, color ?? palette.terrain, [0, 0, -0.08], [1, 1, 0.16], false),
     pillar: (parent, color) => taper(parent, color ?? palette.terrain, [0, 0, 0.95], 0.29, 0.37, 1.9, 6),
-    tree, house,
+    tree: (parent, color, entry) => entry.vegetation ? parent.add(buildVegetation(entry.vegetation, color ?? palette.foliage)) : tree(parent, color), house,
     mesh: (parent, color, entry) => addMeshParts(parent, entry.parts, color ?? palette.terrain),
     car: (parent, color, entry) => parent.add(buildCar(color ?? (entry.variant === 'taxi' ? undefined : palette.accent), entry.variant)),
     bus: (parent, color) => parent.add(buildHeavyVehicle('bus', color)),
@@ -145,6 +149,7 @@ function makeKit(palette) {
     rotateObject(group, entry);
     group.scale.set(x, z, y);
     asset(group, color, entry);
+    installArticulations(group, entry);
     parent.add(group);
     return group;
   }
@@ -370,7 +375,19 @@ export function buildScene(spec) {
         pose.travelled = travelled;
       });
     }
-    return { object, track, axles, smooth, groundTrack, groundCurve };
+    const walker = entry.kind === 'actor' ? object.children.find(child => child.userData.updateWalk) : null;
+    let walkTrack;
+    if (walker && !groundCurve) {
+      let travelled = 0;
+      walkTrack = (groundTrack ?? track).map((pose, index, list) => {
+        const point = pose.position ?? pose.location;
+        const previous = list[index - 1];
+        const before = previous && (previous.position ?? previous.location);
+        if (before) travelled += Math.hypot(point[0] - before[0], point[1] - before[1]);
+        return { frame: pose.frame, travelled };
+      });
+    }
+    return { object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase: walkingPhase(entry.id) };
   }
 
   for (const entry of spec.objects ?? []) {
@@ -396,6 +413,8 @@ export function buildScene(spec) {
   const speedWindows = spec.animation?.speed_windows ?? [];
   const up = new THREE.Vector3(0, 1, 0);
   const cameraKey = spec.active_camera ? 'camera:' + spec.active_camera : 'camera';
+  const choreography = createChoreography(spec, placed, cameraKey);
+  let cameraPose;
   let cameraCurve, cameraRoute, cameraPath, cameraAim, cameraLift;
   function routeCamera(path) {
     cameraPath = path;
@@ -413,7 +432,8 @@ export function buildScene(spec) {
     for (const { start, end, rate } of speedWindows) {
       sourceFrame += fps * Math.max(0, Math.min(screenTime, end) - start) * (rate - 1);
     }
-    for (const { object, track, axles, smooth, groundTrack, groundCurve } of animated.values()) {
+    choreography.resetObjects();
+    for (const { object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase } of animated.values()) {
       const pose = frameAt(track, sourceFrame, smooth);
       object.position.copy(vector(pose.location));
       // On a curve the wheels turn by the real distance along it (the heading stays as directed; see Chamada 02).
@@ -424,8 +444,15 @@ export function buildScene(spec) {
       }
       rotateObject(object, pose);
       for (const axle of axles) axle.group.rotation.z = -(ground?.travelled ?? pose.travelled) / (axle.radius * object.scale.x);
+      if (walker) {
+        const walkAt = frame => groundCurve ? sampleGroundPath(groundCurve, frame) : frameAt(walkTrack, frame, smooth);
+        const walk = groundCurve ? ground : walkAt(sourceFrame);
+        const moving = walkAt(sourceFrame + .01).travelled - walkAt(sourceFrame - .01).travelled > 1e-8;
+        walker.userData.updateWalk(walk.travelled / object.scale.x, phase, moving);
+      }
     }
-    const shot = frameAt(track, sourceFrame, interpolation === 'smooth');
+    choreography.applyObjects(sourceFrame);
+    const shot = { ...frameAt(track, sourceFrame, interpolation === 'smooth') };
     const target = vector(shot.target);
     const cameraPosition = vector(shot.location);
     if (orbit && frames > 1) {
@@ -460,12 +487,19 @@ export function buildScene(spec) {
       cameraPosition.z = -position[1];
       cameraPosition.y += lift;
     }
+    const overlay = choreography.cameraPose(sourceFrame);
+    if (overlay.location) cameraPosition.copy(vector(overlay.location));
+    if (overlay.look_at) target.copy(vector(overlay.look_at));
+    if (overlay.lens != null) shot.lens = overlay.lens;
+    if (overlay.roll != null) shot.roll = overlay.roll;
     camera.position.copy(cameraPosition);
     camera.lookAt(target);
     camera.rotateZ(shot.roll * TO_RADIANS);
     if (camera.getFocalLength() !== shot.lens) camera.setFocalLength(shot.lens);
     sunlight.target.position.copy(target);
     sunlight.position.copy(target).add(offset);
+    cameraPose = { location: [cameraPosition.x, -cameraPosition.z, cameraPosition.y],
+      target: [target.x, -target.z, target.y], lens: shot.lens, roll: shot.roll, source_frame: sourceFrame };
     return { focus: shot.focus_distance || cameraPosition.distanceTo(target), blur: shot.depth_of_field };
   }
   // Replaces the ground route of one target without rebuilding the scene, for the path editor's preview.
@@ -487,11 +521,13 @@ export function buildScene(spec) {
       item.object.position.copy(vector(item.entry.location ?? [0, 0, 0]));
       rotateObject(item.object, item.entry);
       for (const axle of item.object.children.flatMap((child) => child.userData.axles ?? [])) axle.group.rotation.z = 0;
+      for (const child of item.object.children) child.userData.updateWalk?.(0, 0, false);
     }
     return true;
   }
   draw(1);
-  return { scene, camera, draw, setGroundPath, cameraKey, width, height, fps, frames };
+  return { scene, camera, draw, setGroundPath, cameraKey, width, height, fps, frames,
+    getCameraPose: () => structuredClone(cameraPose) };
 }
 
 export function createScene(canvas, spec) {

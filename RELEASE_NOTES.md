@@ -1,4 +1,21 @@
-# LOW POLY DIRECTOR v0.5.0
+# LOW POLY DIRECTOR v0.6.0
+
+- Coreografia reproduzível com preparação, ação e consequência, participantes e movimentos no relógio global do vídeo.
+- Identidades, contagens e lente protegidas entre revisões, incluindo proteção contra uma base antiga contornar o contrato.
+- Painel Coreografia com acesso aos momentos e conferência sem publicar mudanças na cena.
+- Juntas por pivô local, poses articuladas de piloto Body-kun e geração de paredes com vãos reais de portas, janelas e passagens.
+- Auditoria no motor real de momentos, oclusão estimada, tamanho no quadro, folgas aproximadas, lente, velocidade e vínculos.
+- Capturas antes/durante/depois preservadas ao refazer a análise numérica; relatórios publicados atomicamente.
+- MP4 acompanhado de roteiro completo: identidades, aparência, referências, acontecimentos, continuidade, estado final e cards de câmera.
+- Método arquitetônico parametrizado, com implantação, fachadas, coberturas, semente e receita salvas na cena.
+- Multidões por corredores, sentidos, velocidade, densidade e afastamento, com passada individual dos Body-kuns originais.
+- Regras de qualidade para vegetação e veículos; três famílias de árvores com proporções validadas e construção própria.
+- Dois exemplos portáveis e guia de coreografia incluídos. Ajuda guiada ampliada para os métodos novos.
+- Validação: 187 testes Python e 59 JavaScript aprovados, além de testes MCP reais com capturas e MP4 em cenas temporárias.
+
+A animação é cinemática. Folgas e oclusão são aproximações; não há simulação física automática ou certificação de qualidade artística por relatório numérico. Cenas existentes são preservadas. Reconecte o MCP após atualizar para carregar ferramentas e painel novos.
+
+## Versão anterior: v0.5.0
 
 - Composição pelo pedido literal no servidor, com rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga reutilizável.
 - Multidão Body-kun, veículos e galinhas animadas entram apenas quando pedidos; exclusões explícitas são verificadas.
