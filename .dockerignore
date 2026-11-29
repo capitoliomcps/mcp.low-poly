@@ -3,6 +3,11 @@
 !package-lock.json
 !requirements.txt
 !server.py
+!chat_media.py
+!chat_http.py
+!download_links.py
+!render_jobs.py
+!render_worker.py
 !scene_spec.py
 !references.py
 !direction.py

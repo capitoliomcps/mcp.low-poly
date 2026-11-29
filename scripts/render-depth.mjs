@@ -8,6 +8,13 @@ import { chromium } from 'playwright';
 import { depthSettings } from '../web/depth.js';
 
 const run = promisify(execFile);
+let progressFile;
+async function progress(value) {
+  if (!progressFile) return;
+  const pending = progressFile + '.tmp';
+  await writeFile(pending, JSON.stringify(value));
+  await rename(pending, progressFile);
+}
 const crcTable = Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
   return value >>> 0;
@@ -73,12 +80,14 @@ async function capture(input, staging, video, frame, patch) {
     const { values, ...depth } = await page.evaluate(number => window.lowPolyReadDepth16(number), frame);
     await writeFile(join(staging, 'depth-16.png'), encodeDepthPNG(depth.width, depth.height, values));
     await writeFile(join(staging, 'depth.png'), encodeDepthPNG(depth.width, depth.height, values, 8));
+    await progress({ phase: 'rendering', frame, total_frames: metadata.frames, percent: video ? 0 : 90 });
     if (video) {
       // Screenshot captures the same depth shader at each deterministic timeline frame.
       const viewport = page.locator('#viewport');
       for (let number = 1; number <= metadata.frames; number++) {
         await page.evaluate(value => window.lowPolyDrawFrame(value), number);
         await viewport.screenshot({ path: join(staging, `frame-${String(number).padStart(6, '0')}.png`), animations: 'disabled' });
+        await progress({ phase: 'rendering', frame: number, total_frames: metadata.frames, percent: 90 * number / metadata.frames });
       }
     }
     const report = { version: 'depth/1', ...depth, frame, fps: metadata.fps, frames: metadata.frames,
@@ -94,10 +103,11 @@ async function capture(input, staging, video, frame, patch) {
 export async function main(args = process.argv.slice(2)) {
   const { values } = parseArgs({ args, options: {
     input: { type: 'string' }, out: { type: 'string' }, video: { type: 'boolean' }, frame: { type: 'string', default: '1' },
-    near: { type: 'string' }, far: { type: 'string' }, invert: { type: 'boolean' }, 'no-invert': { type: 'boolean' }, glass: { type: 'string' },
+    near: { type: 'string' }, far: { type: 'string' }, invert: { type: 'boolean' }, 'no-invert': { type: 'boolean' }, glass: { type: 'string' }, progress: { type: 'string' },
   } });
   if (!values.input || !values.out) throw new Error('Uso: node scripts/render-depth.mjs --input scene.html --out DIRETÓRIO [--video] [--frame N] [--near N --far N --invert|--no-invert --glass surface|ignore]');
   const frame = Number(values.frame);
+  progressFile = values.progress;
   if (!Number.isSafeInteger(frame) || frame < 1) throw new Error('O quadro precisa ser um inteiro positivo.');
   const patch = {};
   for (const key of ['near', 'far']) if (values[key] !== undefined) patch[key] = Number(values[key]);
@@ -115,12 +125,14 @@ export async function main(args = process.argv.slice(2)) {
   try {
     const report = await capture(values.input, staging, !!values.video, frame, patch);
     if (values.video) {
+      await progress({ phase: 'encoding', frame: report.frames, total_frames: report.frames, percent: 95 });
       try { await run(process.env.LOW_POLY_FFMPEG || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-framerate', String(report.fps), '-start_number', '1', '-i', join(staging, 'frame-%06d.png'),
         '-c:v', 'libx264', '-preset', 'fast', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(staging, 'depth.mp4')]); }
       catch (error) { if (error.code === 'ENOENT') throw new Error('FFmpeg indisponível. Instale-o ou configure LOW_POLY_FFMPEG.'); throw error; }
     }
     // The server publishes this directory atomically; CLI leaves previous outputs intact on capture failure.
     for (const name of ['depth-16.png', 'depth.png', 'depth.json', ...(values.video ? ['depth.mp4'] : [])]) await rename(join(staging, name), join(values.out, name));
+    await progress({ phase: 'completed', frame: values.video ? report.frames : frame, total_frames: report.frames, percent: 100 });
     return report;
   } finally { await rm(staging, { recursive: true, force: true }); }
 }

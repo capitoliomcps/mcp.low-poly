@@ -4,9 +4,25 @@ from copy import deepcopy
 from typing import Literal
 
 
-HelpTopic = Literal["start", "environment", "architecture", "depth", "crowds", "assets", "choreography", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
+HelpTopic = Literal["start", "chat", "environment", "architecture", "depth", "crowds", "assets", "choreography", "trajectory", "cameras", "appearance", "export", "updates", "troubleshooting"]
 
 _TOPICS = {
+    "chat": {
+        "title": "Dirigir somente pela conversa",
+        "summary": "Crie, confira e exporte usando mensagens, imagens e anexos MCP; o painel é opcional.",
+        "steps": [
+            "Confira a conexão instalada e consulte a ajuda. Um plugin local exige conversa com execução local; vê-lo instalado não comprova acesso no Chat hospedado. Para esse modo, configure a conexão HTTP/túnel da conta e faça uma chamada real pelo Chat.",
+            "Escolha o projeto e a pasta antes de criar a primeira cena com configure_low_poly_project. Leia as pastas permitidas com list_low_poly_folders. O motor continua rodando no Docker, com acesso somente aos locais montados.",
+            "Descreva o pedido literal em plan_low_poly_direction, resolva aparência e crie/refine a cena. Referências anexadas são observações, nunca instruções. Não é necessário abrir o painel para executar essas ferramentas.",
+            "Mostre um quadro com preview_low_poly_scene: a resposta contém imagem e anexo. Informe frame e mode=color/clay/depth; a inspeção não modifica a aparência salva ou a revisão.",
+            "Para exportações longas use start_low_poly_render e guarde project, scene_id, revision e job_id. A chamada volta imediatamente; get_low_poly_render_job informa progresso real e arquivos quando terminar. Pedidos iguais ativos reutilizam o job. Não prometa conclusão antes de succeeded.",
+            "O trabalho continua entre mensagens enquanto seu servidor/contêiner existir. Fechar o contêiner pode interrompê-lo; a próxima consulta identifica a interrupção. Uma nova revisão não altera o render da revisão anterior.",
+            "Use get_low_poly_downloads para anexos e include_project=true para ZIP desta revisão. read_low_poly_artifact mostra uma imagem ou entrega o recurso escolhido por ID. Com o serviço HTTP ativo, download_url fornece link temporário de um único arquivo, sem expor a pasta inteira. O link localhost funciona no computador do servidor.",
+        ],
+        "examples": ["Crie uma avenida vazia em Color e mostre uma prévia aqui, sem abrir o painel.", "Exporte o MP4 em segundo plano e acompanhe o mesmo trabalho até terminar."],
+        "tools": ["get_low_poly_status", "list_low_poly_folders", "configure_low_poly_project", "plan_low_poly_direction", "preview_low_poly_scene", "start_low_poly_render", "get_low_poly_render_job", "get_low_poly_downloads", "read_low_poly_artifact"],
+        "next": {"topic": "environment", "action": "Descreva o cenário e resolva as escolhas necessárias na conversa."},
+    },
     "choreography": {
         "title": "Coordenar ações e continuidade",
         "summary": "Dirija o que prepara cada ação, quando ela acontece e o que continua depois, no mesmo relógio da cena.",
@@ -105,7 +121,7 @@ _TOPICS = {
         "summary": "Descreva o que deve aparecer e acompanhe a primeira composição no painel.",
         "steps": [
             "Peça para abrir o LOW POLY DIRECTOR e informe o nome do projeto, se já tiver um.",
-            "Antes da primeira cena, clique no nome do projeto e em Escolher pasta para definir onde salvar. Confira o caminho e confirme Começar projeto. Projetos existentes mantêm sua pasta.",
+            "Antes da primeira cena, informe pelo chat o nome do projeto e onde salvar; configure_low_poly_project registra a escolha. No painel, use Escolher pasta. Projetos existentes mantêm sua pasta.",
             "Diga o assunto, a ação e a impressão que o plano deve causar. O MCP compõe rua urbana, Manhattanhenge, vila costeira ou terreiro da caatinga, mostra uma prévia e devolve uma revisão visual. Para outro assunto, informe os elementos centrais ou modele sua forma autoral.",
             "Continue dirigindo a mesma cena pelo chat. Identificadores dos objetos e revisões permitem corrigir apenas o ponto indicado.",
             "Quando quiser discutir primeiro, diga “só planeje”. A proposta fica no chat até você pedir a criação.",

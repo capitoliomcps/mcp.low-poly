@@ -1,4 +1,13 @@
-# LOW POLY DIRECTOR v0.7.0
+# LOW POLY DIRECTOR v0.8.0
+
+- O plugin local inicia o motor diretamente no computador e grava as cenas no disco escolhido. O ChatGPT pode acessar o mesmo motor pelo túnel privado configurado no workspace.
+- A conversa oferece prévias de quadros, acompanhamento de renderizações em segundo plano e acesso às exportações por cena e revisão.
+- No Codex e no ChatGPT, os métodos de modelagem definem a base obrigatória e permitem detalhamento adicional. Os demais agentes seguem os métodos e limites definidos pelo MCP.
+- O painel carrega cenas grandes em formato compactado. Se a cena receber outra revisão durante uma troca de Clay ou Color, o painel mostra a revisão atual e permite reaplicar a escolha.
+
+Consulte o [guia do Chat](CHAT.md) para instalar o plugin local ou conectar o túnel ao ChatGPT.
+
+## Versão anterior: v0.7.0
 
 - Arquitetura volumétrica reproduzível `architecture/2`: paredes com espessura, espaço interno, lajes e vãos reais; vidros recuados, molduras e peitoris sólidos.
 - Medidas explícitas de parede, recuo e moldura, portas abertas/fechadas e vidro presente/ausente. Entradas voltadas às calçadas e janelas distribuídas pelos pavimentos.

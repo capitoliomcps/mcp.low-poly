@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { access, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -239,7 +240,7 @@ test('full director panel mounts a real scene, changes depth live and restores t
       { id: 'near', kind: 'cube', location: [-5, 1, 0], scale: [3, 4, 5], color: '#c96c4d' },
       { id: 'far', kind: 'cube', location: [5, 10, 0], scale: [5, 4, 9], color: '#699ba0' },
     ] };
-  const state = { project: 'test', scene_id: 'volumes', revision: '123456789abc', scene, references: [],
+  const state = { project: 'test', scene_id: 'volumes', revision: '123456789abc', scene_gzip: gzipSync(JSON.stringify(scene)).toString('base64'), references: [],
     project_location: { configured: true, has_content: true, display_folder: '/tmp/test' } };
   const host = `export class App {
     constructor(){window.mockApp=this;window.mockCalls=[];}

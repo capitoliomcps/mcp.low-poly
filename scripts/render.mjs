@@ -6,6 +6,13 @@ import { parseArgs, promisify } from "node:util";
 import { chromium } from "playwright";
 
 const run = promisify(execFile);
+let progressFile;
+async function progress(value) {
+  if (!progressFile) return;
+  const pending = progressFile + '.tmp';
+  await writeFile(pending, JSON.stringify(value));
+  await rename(pending, progressFile);
+}
 const chromiumFlags = [
   "--use-angle=swiftshader",
   "--enable-unsafe-swiftshader",
@@ -46,7 +53,7 @@ function validateMetadata({ width, height, frames, fps }, video) {
   }
 }
 
-async function capture(input, staging, video) {
+async function capture(input, staging, video, selectedFrame, mode) {
   const browser = await startBrowser();
   try {
     const context = await browser.newContext({ deviceScaleFactor: 1, offline: true });
@@ -61,17 +68,24 @@ async function capture(input, staging, video) {
       return window.lowPolyMetadata;
     });
     validateMetadata(metadata, video);
+    if (selectedFrame > metadata.frames) throw new Error('Escolha um quadro existente na cena.');
+    if (video && selectedFrame !== 1) throw new Error('O vídeo completo usa o quadro 1; exporte outro quadro separadamente.');
+    await page.evaluate(value => {
+      if (typeof window.lowPolySetViewMode === 'function') window.lowPolySetViewMode(value);
+      else if (value !== 'color') throw new Error('Reconstrua o visualizador para inspecionar em Clay.');
+    }, mode);
 
     await page.setViewportSize({ width: metadata.width, height: metadata.height });
     const viewport = page.locator("#viewport");
-    const lastFrame = video ? metadata.frames : 1;
+    const lastFrame = video ? metadata.frames : selectedFrame;
     let inspection;
-    for (let frame = 1; frame <= lastFrame; frame++) {
+    for (let frame = video ? 1 : selectedFrame; frame <= lastFrame; frame++) {
       await page.evaluate((number) => window.lowPolyDrawFrame(number), frame);
-      if (frame === 1) inspection = await page.evaluate(() =>
+      if (frame === (video ? 1 : selectedFrame)) inspection = await page.evaluate(() =>
         typeof window.lowPolyInspectFrame === 'function' ? window.lowPolyInspectFrame() : null);
       const file = video ? "frame-" + String(frame).padStart(6, "0") + ".png" : "preview.png";
       await viewport.screenshot({ path: join(staging, file), animations: "disabled" });
+      await progress({ phase: 'rendering', frame, total_frames: metadata.frames, percent: video ? 90 * frame / metadata.frames : 90 });
     }
     if (video) await copyFile(join(staging, "frame-000001.png"), join(staging, "preview.png"));
     await writeFile(join(staging, "inspection.json"), JSON.stringify(inspection));
@@ -98,22 +112,27 @@ async function encode(staging, { fps }) {
 
 async function main() {
   const { values } = parseArgs({
-    options: { input: { type: "string" }, out: { type: "string" }, video: { type: "boolean" } },
+    options: { input: { type: "string" }, out: { type: "string" }, video: { type: "boolean" }, frame: { type: 'string', default: '1' }, mode: { type: 'string', default: 'color' }, progress: { type: 'string' } },
   });
   if (!values.input || !values.out) {
     throw new Error("Uso: node scripts/render.mjs --input scene.html --out DIRETÓRIO [--video]");
   }
+  const frame = Number(values.frame);
+  if (!Number.isSafeInteger(frame) || frame < 1 || !['color', 'clay'].includes(values.mode)) throw new Error('Quadro ou modo de prévia inválido.');
+  progressFile = values.progress;
 
   await mkdir(values.out, { recursive: true });
   const staging = await mkdtemp(join(values.out, ".low-poly-frames-"));
   try {
-    const metadata = await capture(values.input, staging, values.video);
+    const metadata = await capture(values.input, staging, values.video, frame, values.mode);
     if (values.video) {
+      await progress({ phase: 'encoding', frame: metadata.frames, total_frames: metadata.frames, percent: 95 });
       await encode(staging, metadata);
       await rename(join(staging, "scene.mp4"), join(values.out, "scene.mp4"));
     }
     await rename(join(staging, "preview.png"), join(values.out, "preview.png"));
     await rename(join(staging, "inspection.json"), join(values.out, "inspection.json"));
+    await progress({ phase: 'completed', frame: values.video ? metadata.frames : frame, total_frames: metadata.frames, percent: 100 });
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

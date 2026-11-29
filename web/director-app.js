@@ -54,14 +54,14 @@ const projectPicker = attachProjectPicker({
     manuallySwitched = true;
     setProject(name, undefined);
     projectPicker.update(location);
-    await applyState(structured(await callTool('get_low_poly_director_state', { project: name })));
+    await applyState(structured(await callTool('get_low_poly_director_state', { project: name, panel_format: true })));
     notifyDirectionContext();
   },
   onChange: updateControls,
 });
 const appearanceControls = attachAppearanceControls({
   panel, context: () => ({ project, scene_id: sceneId, base_revision: revision }),
-  call: async (name, args) => structured(await callTool(name, args, 120000)),
+  call: async (name, args) => structured(await callTool(name, name === 'set_low_poly_appearance' ? { ...args, panel_format: true } : args, 120000)),
   async onResult(result) {
     await applyState(result);
     notifyDirectionContext();
@@ -553,6 +553,13 @@ async function callTool(name, args, timeout = 10000) {
 
 async function applyState(state) {
   if (!state || state.project !== project) return;
+  if (state.scene_gzip) {
+    const initialScope = scope;
+    const bytes = Uint8Array.from(atob(state.scene_gzip), c => c.charCodeAt(0));
+    const decoded = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    state = { ...state, scene: await new Response(decoded).json() };
+    if (initialScope !== scope || stopped) return;
+  }
   const review = state.visual_review;
   panel['quality-review'].hidden = !review;
   if (review) {
@@ -598,7 +605,7 @@ async function poll() {
   if (stopped || !connected || !project) return;
   const currentScope = scope;
   const seenRevision = failedRevision ?? revision;
-  const args = { project };
+  const args = { project, panel_format: true };
   if (followScene) args.scene_id = followScene;
   if (seenRevision) args.after_revision = seenRevision;
   try {

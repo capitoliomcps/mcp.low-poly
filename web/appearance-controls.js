@@ -91,6 +91,13 @@ export function attachAppearanceControls({ panel, context, call, onResult }) {
         ? { project: selected.project, request_id: request.request_id, ...arguments_ }
         : { ...selected, ...arguments_ });
       if (stopped || generation !== currentGeneration) return;
+      if (result.status === 'revision_conflict') {
+        if (context().scene_id === selected.scene_id) {
+          await onResult(result);
+          message('Outra edição foi salva. Confira a revisão atual e escolha a aparência novamente.', true);
+        }
+        return;
+      }
       const visible = context();
       if (visible.scene_id !== selected.scene_id || (visible.base_revision !== selected.base_revision && visible.base_revision !== result.revision)) {
         message('Escolha salva. A prévia continua na cena e na revisão que você está usando.');
@@ -101,7 +108,8 @@ export function attachAppearanceControls({ panel, context, call, onResult }) {
       message(result.status === 'needs_appearance_choice' ? 'Escolha salva. Falta definir os próximos elementos.'
         : result.status === 'cancelled' ? 'Inserção cancelada.' : 'Aparência salva.');
     } catch (error) {
-      if (!stopped && generation === currentGeneration) message(error.message, true);
+      if (!stopped && generation === currentGeneration) message(/Internal Server Error|RuntimeException|INVALID_ARGUMENT/i.test(error.message)
+        ? 'Falha ao confirmar a alteração. Confira a revisão atual antes de tentar novamente.' : error.message, true);
     } finally {
       if (generation === currentGeneration) {
         busy = false;

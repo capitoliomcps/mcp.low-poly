@@ -3,7 +3,9 @@
 import asyncio
 import base64
 import fcntl
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -17,11 +19,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 from uuid import uuid4
+from PIL import Image
 
 from mcp.server import MCPServer
 from mcp.server.apps import Apps
 from mcp.server.mcpserver.resources import FunctionResource
-from mcp.types import ImageContent, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, ResourceLink, TextContent, ToolAnnotations
 from pydantic import Field, TypeAdapter
 
 from direction import DirectionBrief, RecordedDirection, RequestText, read_direction
@@ -46,6 +49,9 @@ from choreography_spec import ChoreographyPlan, ChoreographyRecord
 from choreography import (choreography_method, compile_choreography, prepare_choreography, structural_review,
                           event_timeline, scene_story_prompt)
 from functional_spaces import OpeningParameters, opening_objects
+from chat_media import collect_artifacts, get_artifact, archive_revision, read_artifact
+from render_jobs import JobStore
+from download_links import sign_download
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -77,11 +83,24 @@ apps.add_resource(FunctionResource(
         "preferredDisplayMode": "fullscreen",
     }},
 ))
+def modeling_scope():
+    if os.environ.get("LOW_POLY_MODELING_CLIENT") == "openai":
+        return ("No Codex e ChatGPT, as regras de modelagem são o mínimo obrigatório. "
+                "Amplie a geometria com malhas autorais, volumes e detalhes da referência quando melhorar a cena. "
+                "Preserve escala, vãos, profundidade, topologia, continuidade, aparência e validação visual.")
+    return "Siga os métodos e limites de modelagem do MCP para cada família de elementos e valide a cena."
+
+
+
 mcp = MCPServer(
     "low-poly-director",
     version=VERSION,
     description="Gera cenas 3D low poly e clipes de referência para IAs de vídeo.",
-    instructions=(
+    instructions=(modeling_scope() + "\n" +
+        "No modo Chat, conduza a cena por ferramentas e mensagens, sem exigir Work ou abrir o painel. "
+        "Mostre imagens com preview_low_poly_scene; exportações longas usam start_low_poly_render e "
+        "get_low_poly_render_job. Entregue downloads com get_low_poly_downloads. Só afirme que está pronto "
+        "quando o job terminar com sucesso; retome por scene_id/revision/job_id, sem iniciar outro igual. "
         "Quando a pessoa pedir ajuda ou como começar, consulte get_low_poly_help. "
         "Para conferir instalação e pré-requisitos, use get_low_poly_status. "
         "Se houver uma versão nova na CONSULTA INICIAL GITHUB, informe a versão e pergunte "
@@ -140,7 +159,7 @@ mcp = MCPServer(
         "no chat e use resolve_low_poly_appearance com request_id para aproveitar o elemento já preparado. "
         "Use set_low_poly_appearance para mudar a cena, itens ou a regra futura. all_mode significa tudo e próximos; "
         "future_items=ask volta a perguntar. Não altere lighting nem cores originais para simular Clay. "
-        "Abra o painel com open_low_poly_director quando solicitado ou ao compor. Na criação ou revisão "
+        "Abra o painel com open_low_poly_director quando solicitado. Na criação ou revisão "
         "autorizada, publique uma primeira composição assim que houver assunto e disposição. "
         "Use a mesma scene_id para refinar a cena ao vivo conforme o usuário orienta. No palco vazio já aberto, "
         "publique essas mudanças como revisões. Leia referências de ambiente para formas, escala e atmosfera. "
@@ -282,7 +301,7 @@ def get_low_poly_project_location(project: Slug = "default") -> dict[str, object
     return project_location(workspace(), project)
 
 
-@mcp.tool(meta={"ui": {"visibility": ["app"]}}, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}}, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 def list_low_poly_folders(folder: str | None = None) -> dict[str, object]:
     """Navega somente por pastas disponíveis para escolher onde começar um projeto."""
     return list_folders(workspace(), folder)
@@ -603,6 +622,7 @@ def get_low_poly_capabilities() -> dict:
     """Consulta cenas-base, geometrias, luzes, coordenadas e regras de animação."""
     return {
         "creative_direction": direction_guide(),
+        "modeling_scope": modeling_scope(),
         "architecture_method": architecture_method(),
         "depth": {"settings": DepthSettings.model_json_schema(), "tool": "export_low_poly_depth",
                   "encoding": "linear-view-z-uint16", "near_is_white": True,
@@ -1238,6 +1258,18 @@ def appearance_drafts(project: str) -> AppearanceDrafts:
     return AppearanceDrafts(workspace_path(project, ".pending-appearance"))
 
 
+def panel_payload(state: dict) -> dict:
+    """Pack large scene specs so the widget can receive them over the MCP tunnel."""
+    scene = state.get("scene")
+    if scene is None:
+        return state
+    data = json.dumps(scene, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(data) < 512 * 1024:
+        return state
+    packed = base64.b64encode(gzip.compress(data, compresslevel=1, mtime=0)).decode("ascii")
+    return {**{key: value for key, value in state.items() if key != "scene"}, "scene_gzip": packed}
+
+
 def appearance_revision_state(project: str, scene_id: str, revision: str) -> dict[str, object]:
     path = revision_path(project, scene_id, revision)
     scene = SceneSpec.model_validate(read_json(path / "scene.json"))
@@ -1297,22 +1329,29 @@ async def set_low_poly_appearance(
     scene_mode: AppearanceMode | None = None,
     object_modes: dict[Slug, AppearanceMode | None] | None = None,
     future_items: InsertionAppearance | None = None, all_mode: AppearanceMode | None = None,
+    panel_format: bool = False,
 ) -> dict[str, object]:
     """Muda Clay/Color sem perder cores originais. Cena preserva exceções; all_mode muda tudo e fixa os próximos.
     future_items=ask volta a perguntar ao inserir. object_modes null faz o item seguir a cena.
     """
+    respond = panel_payload if panel_format else dict
     if scene_mode is None and not object_modes and future_items is None and all_mode is None:
         raise ValueError("Escolha a aparência da cena, de um item ou a regra para novas inserções.")
     base = revision_path(project, scene_id, base_revision)
     if latest_revision(project, scene_id) != base:
-        raise ValueError("A cena recebeu outra revisão. Atualize o painel antes de alterar a aparência.")
+        return respond({**director_state(project, scene_id), "status": "revision_conflict"})
     original = SceneSpec.model_validate(read_json(base / "scene.json"))
     scene = change_appearance(original, scene_mode=scene_mode, object_modes=object_modes,
                               future_items=future_items, all_mode=all_mode)
-    result = describe_revision(base) if scene == original else await asyncio.to_thread(
-        build_revision, project, scene_id, scene, base_revision, require_current=True,
-    )
-    return appearance_revision_state(project, scene_id, result["revision"])
+    try:
+        result = describe_revision(base) if scene == original else await asyncio.to_thread(
+            build_revision, project, scene_id, scene, base_revision, require_current=True,
+        )
+    except ValueError:
+        if latest_revision(project, scene_id) != base:
+            return respond({**director_state(project, scene_id), "status": "revision_conflict"})
+        raise
+    return respond(appearance_revision_state(project, scene_id, result["revision"]))
 
 
 def resolve_appearance_choice(project: str, request_id: str, object_modes: dict | None,
@@ -1392,18 +1431,19 @@ async def resolve_low_poly_appearance(
 )
 def open_low_poly_director(project: Slug = "default", scene_id: Slug | None = None) -> dict:
     """Abre o painel visual e acompanha as revisões da cena ou a última cena atualizada no projeto."""
-    return {**director_state(project, scene_id), "follow_scene_id": scene_id}
+    return panel_payload({**director_state(project, scene_id), "follow_scene_id": scene_id})
 
 
-@mcp.tool(meta={"ui": {"visibility": ["app"]}})
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}})
 def get_low_poly_director_state(
-    project: Slug = "default", scene_id: Slug | None = None, after_revision: Revision | None = None,
+    project: Slug = "default", scene_id: Slug | None = None, after_revision: Revision | None = None, panel_format: bool = False,
 ) -> dict:
     """Consulta a composição atual e as referências anexadas ao projeto."""
-    return director_state(project, scene_id, after_revision)
+    state = director_state(project, scene_id, after_revision)
+    return panel_payload(state) if panel_format else state
 
 
-@mcp.tool(meta={"ui": {"visibility": ["app"]}})
+@mcp.tool(meta={"ui": {"visibility": ["model", "app"]}})
 def attach_low_poly_reference(name: str, mime_type: str, data_base64: str, project: Slug = "default",
                               kind: ReferenceKind = "environment", notes: Annotated[str, Field(max_length=500)] = "",
                               scene_id: Slug | None = None) -> dict:
@@ -1947,7 +1987,7 @@ def depth_cache_valid(path: Path, variant: str, provenance: dict) -> bool:
         return False
 
 
-def render_depth_revision(path: Path, scene: SceneSpec, settings: DepthSettings, video: bool, frame: int) -> dict:
+def render_depth_revision(path: Path, scene: SceneSpec, settings: DepthSettings, video: bool, frame: int, progress_file: Path | None = None) -> dict:
     if type(frame) is not int or not 1 <= frame <= scene.animation.frames:
         raise ValueError("Escolha um quadro existente nesta revisão.")
     if video and frame != 1:
@@ -1972,6 +2012,8 @@ def render_depth_revision(path: Path, scene: SceneSpec, settings: DepthSettings,
             arguments.append("--invert" if settings.invert else "--no-invert")
             if video:
                 arguments.append("--video")
+            if progress_file:
+                arguments.extend(["--progress", str(progress_file)])
             run_node("render-depth.mjs", *arguments, timeout=int(os.environ.get("LOW_POLY_RENDER_TIMEOUT_SECONDS", "900")))
             if any(not (output / DEPTH_NAMES[key]).is_file() or not (output / DEPTH_NAMES[key]).stat().st_size for key in expected):
                 raise RuntimeError("A captura de profundidade terminou com arquivos faltando.")
@@ -2143,6 +2185,212 @@ async def export_low_poly_scene(
         except (RuntimeError, ValueError) as error:
             result["contacts"] = {"ok": None, "summary": [f"Conferência de contatos indisponível: {error}"], "items": []}
     return result
+
+
+CHAT_MIME_EXTENSIONS = {"image/png": "png", "video/mp4": "mp4", "application/zip": "zip", "text/html": "html",
+                        "application/json": "json", "text/plain": "txt"}
+
+
+def chat_downloads(path: Path, project: str, scene_id: str, revision: str, archive: bool = False) -> dict:
+    entries = collect_artifacts(path)
+    if archive:
+        entries["project-zip"] = archive_revision(path)
+    downloads = []
+    for identifier, entry in entries.items():
+        extension = CHAT_MIME_EXTENSIONS[entry["mimeType"]]
+        item = {"artifact_id": identifier, "uri": f"low-poly://files/{project}/{scene_id}/{revision}/{identifier}.{extension}",
+                "name": entry["name"], "mimeType": entry["mimeType"], "size": entry["size"]}
+        if os.environ.get("LOW_POLY_HTTP_PUBLIC_URL") and os.environ.get("LOW_POLY_HTTP_TOKEN"):
+            item["download_url"] = sign_download(os.environ["LOW_POLY_HTTP_PUBLIC_URL"], os.environ["LOW_POLY_HTTP_TOKEN"],
+                                                 project, scene_id, revision, identifier)
+        downloads.append(item)
+    return {"project": project, "scene_id": scene_id, "revision": revision, "downloads": downloads}
+
+
+def chat_result(data: dict, image_bytes: bytes | None = None) -> CallToolResult:
+    contents = [TextContent(type="text", text=json.dumps(data, ensure_ascii=False))]
+    if image_bytes:
+        # Vision preview is bounded; the original data/image remains available through its resource.
+        with Image.open(io.BytesIO(image_bytes)) as picture:
+            picture.thumbnail((1280, 720))
+            buffer = io.BytesIO()
+            picture.convert("RGB").save(buffer, format="PNG")
+        contents.append(ImageContent(type="image", data=base64.b64encode(buffer.getvalue()).decode(), mimeType="image/png"))
+    contents.extend(ResourceLink(type="resource_link", **{key: value for key, value in item.items() if key not in {"artifact_id", "download_url"}})
+                    for item in data.get("downloads", []))
+    return CallToolResult(content=contents, structuredContent=data)
+
+
+def register_chat_resource(mime: str, extension: str) -> None:
+    @mcp.resource(f"low-poly://files/{{project}}/{{scene_id}}/{{revision}}/{{artifact_id}}.{extension}",
+                  name="low-poly-chat-" + extension, mime_type=mime)
+    def read_chat_resource(project: Slug, scene_id: Slug, revision: Revision, artifact_id: Slug) -> bytes:
+        path = revision_path(project, scene_id, revision)
+        entry = get_artifact(path, artifact_id)
+        if entry["mimeType"] != mime:
+            raise ValueError("O tipo do arquivo não corresponde ao recurso solicitado.")
+        return read_artifact(path, artifact_id)
+
+
+for _mime, _extension in CHAT_MIME_EXTENSIONS.items():
+    register_chat_resource(_mime, _extension)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def get_low_poly_downloads(scene_id: Slug, revision: Revision, project: Slug = "default", include_project: bool = False) -> CallToolResult:
+    """Entrega arquivos da revisão como anexos MCP para o Chat: HTML, PNG, MP4, prompt e profundidade existentes.
+    include_project cria um ZIP portável desta revisão, sem outras cenas, credenciais ou arquivos internos.
+    Não promete um arquivo ainda não renderizado; para vídeo use start_low_poly_render e consulte seu job."""
+    path = revision_path(project, scene_id, revision)
+    data = await asyncio.to_thread(chat_downloads, path, project, scene_id, revision, include_project)
+    return chat_result(data)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def read_low_poly_artifact(scene_id: Slug, revision: Revision, artifact_id: Slug, project: Slug = "default") -> CallToolResult:
+    """Lê um arquivo identificado por get_low_poly_downloads. PNG volta como imagem; demais arquivos como anexo.
+    Aceita somente identificadores da revisão, nunca caminhos de arquivo. O ZIP é montado ao pedir project-zip."""
+    path = revision_path(project, scene_id, revision)
+    entry = await asyncio.to_thread(get_artifact, path, artifact_id)
+    data = await asyncio.to_thread(chat_downloads, path, project, scene_id, revision, artifact_id == "project-zip")
+    data["downloads"] = [item for item in data["downloads"] if item["artifact_id"] == artifact_id]
+    image_bytes = await asyncio.to_thread(read_artifact, path, artifact_id) if entry["mimeType"] == "image/png" else None
+    return chat_result(data, image_bytes)
+
+
+def render_chat_revision(path: Path, scene: SceneSpec, mode: str, frame: int, video: bool = False, progress_file: Path | None = None) -> Path:
+    if mode not in {"color", "clay"} or type(frame) is not int or not 1 <= frame <= scene.animation.frames:
+        raise ValueError("Modo ou quadro de prévia inválido.")
+    if video and frame != 1:
+        raise ValueError("Vídeo usa a animação completa e quadro 1; exporte outro quadro como imagem.")
+    provenance = {"source": hashlib.sha256((path / "scene.json").read_bytes()).hexdigest(), "mode": mode,
+                  "frame": frame, "video": video, "engine": depth_engine_hash(),
+                  "capture": hashlib.sha256((APP_DIR / "scripts" / "render.mjs").read_bytes()).hexdigest()}
+    key = hashlib.sha256(json.dumps(provenance, sort_keys=True).encode()).hexdigest()[:24]
+    parent = path / "chat-preview"
+    if parent != parent.resolve():
+        raise ValueError("A pasta de prévia não pode ser um vínculo simbólico.")
+    parent.mkdir(exist_ok=True)
+    target = parent / key
+    if target != target.resolve():
+        raise ValueError("A prévia não pode ser um vínculo simbólico.")
+    names = ["preview.png", "scene.mp4"] if video else ["preview.png"]
+    for name in names:
+        if target / name != (target / name).resolve():
+            raise ValueError("A prévia não pode conter vínculos simbólicos.")
+    if not all((target / name).is_file() and (target / name).stat().st_size > 0 for name in names):
+        with tempfile.TemporaryDirectory(prefix=".chat-preview-", dir=path) as temporary:
+            stage = Path(temporary)
+            run_node("build-preview.mjs", "--spec", str(path / "scene.json"), "--out", str(stage), timeout=90)
+            output = stage / "capture"
+            args = ["--input", str(stage / "scene.html"), "--out", str(output), "--frame", str(frame), "--mode", mode]
+            if video:
+                args.append("--video")
+            if progress_file:
+                args.extend(["--progress", str(progress_file)])
+            run_node("render.mjs", *args, timeout=int(os.environ.get("LOW_POLY_RENDER_TIMEOUT_SECONDS", "900")))
+            if not all((output / name).is_file() for name in names):
+                raise RuntimeError("A captura do Chat terminou sem os arquivos solicitados.")
+            write_json(output / "config.json", provenance)
+            lock = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not target.exists():
+                    output.rename(target)
+                elif not all((target / name).is_file() for name in names):
+                    raise RuntimeError("Prévia incompleta; não foi substituída uma exportação existente.")
+            finally:
+                os.close(lock)
+    return target
+
+
+def chat_depth_settings(scene: SceneSpec, near=None, far=None, invert=None, glass=None) -> DepthSettings:
+    data = (scene.depth or DepthSettings()).model_dump(mode="json")
+    data.update({key: value for key, value in {"near": near, "far": far, "invert": invert, "glass": glass}.items() if value is not None})
+    return DepthSettings.model_validate(data)
+
+
+@mcp.tool()
+async def preview_low_poly_scene(
+    scene_id: Slug, revision: Revision, project: Slug = "default",
+    frame: Annotated[int, Field(ge=1, le=1800, strict=True)] = 1, mode: Literal["color", "clay", "depth"] = "color",
+    near: Annotated[float, Field(ge=.06, lt=210)] | None = None, far: Annotated[float, Field(gt=.06, le=210)] | None = None,
+    invert: bool | None = None, glass: Literal["surface", "ignore"] | None = None,
+) -> CallToolResult:
+    """Mostra um quadro na própria conversa, com imagem e anexo. Color respeita a aparência autoral;
+    Clay/Profundidade são inspeções temporárias. Não abre painel nem muda a revisão. Para MP4 use o job assíncrono."""
+    path = revision_path(project, scene_id, revision)
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    if mode == "depth":
+        result = await asyncio.to_thread(render_depth_revision, path, scene, chat_depth_settings(scene, near, far, invert, glass), False, frame)
+        identifier = "depth-preview-" + result["variant"]
+    else:
+        target = await asyncio.to_thread(render_chat_revision, path, scene, mode, frame)
+        identifier = "chat-preview-" + target.name
+    data = await asyncio.to_thread(chat_downloads, path, project, scene_id, revision)
+    data.update(frame=frame, mode=mode)
+    data["downloads"] = [item for item in data["downloads"] if item["artifact_id"] == identifier]
+    return chat_result(data, await asyncio.to_thread(read_artifact, path, identifier))
+
+
+@mcp.tool()
+async def start_low_poly_render(
+    scene_id: Slug, revision: Revision, project: Slug = "default", output: Literal["color", "clay", "depth"] = "color",
+    video: bool = True, frame: Annotated[int, Field(ge=1, le=1800, strict=True)] = 1,
+    near: Annotated[float, Field(ge=.06, lt=210)] | None = None, far: Annotated[float, Field(gt=.06, le=210)] | None = None,
+    invert: bool | None = None, glass: Literal["surface", "ignore"] | None = None,
+) -> dict:
+    """Inicia uma renderização e devolve job_id imediatamente, sem ocupar a chamada do Chat até o fim.
+    Consulte get_low_poly_render_job com os mesmos projeto/cena/revisão. Pedidos iguais em execução reutilizam o job.
+    A revisão é imutável; o trabalho não exporta uma edição posterior. Vídeo completo exige frame=1.
+    O processo continua entre mensagens enquanto o servidor/contêiner permanecer disponível."""
+    path = revision_path(project, scene_id, revision)
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    if frame > scene.animation.frames or video and frame != 1:
+        raise ValueError("Escolha um quadro da cena; para vídeo completo use frame=1.")
+    settings = chat_depth_settings(scene, near, far, invert, glass)
+    arguments = {"project": project, "scene_id": scene_id, "revision": revision, "output": output, "video": video, "frame": frame,
+                 **(settings.model_dump(mode="json") if output == "depth" else {})}
+    return await asyncio.to_thread(JobStore(workspace()).start, path, arguments)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def get_low_poly_render_job(scene_id: Slug, revision: Revision, job_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")], project: Slug = "default") -> CallToolResult:
+    """Consulta andamento real, erro ou arquivos de um job desta revisão. Não inicia outro render nem muda a cena.
+    Se o servidor/contêiner foi encerrado, um trabalho interrompido é informado como tal, sem afirmar sucesso."""
+    path = revision_path(project, scene_id, revision)
+    data = await asyncio.to_thread(JobStore(workspace()).get, path, job_id)
+    if data["status"] == "succeeded":
+        wanted = {item["artifact_id"] for item in data.get("result", {}).get("downloads", [])}
+        fresh = await asyncio.to_thread(chat_downloads, path, project, scene_id, revision)
+        data["downloads"] = [item for item in fresh["downloads"] if item["artifact_id"] in wanted]
+        data["result"]["downloads"] = data["downloads"]
+    return chat_result(data)
+
+
+def perform_render_job(arguments: dict, progress) -> dict:
+    project, scene_id, revision = (arguments[key] for key in ("project", "scene_id", "revision"))
+    path = revision_path(project, scene_id, revision)
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    progress_file = Path(arguments["_progress_file"]) if arguments.get("_progress_file") else None
+    if progress_file and (progress_file != progress_file.resolve() or progress_file.parent.parent != path / "jobs" or progress_file.name != "progress.json"):
+        raise ValueError("Caminho de andamento inválido.")
+    progress({"phase": "preparing", "percent": 1})
+    if scene.choreography:
+        audit_choreography_revision(path, scene, False)
+    if arguments["output"] == "depth":
+        result = render_depth_revision(path, scene, chat_depth_settings(scene, **{k: arguments.get(k) for k in ("near", "far", "invert", "glass")}),
+                                       arguments["video"], arguments["frame"], progress_file)
+        wanted = {"depth-preview-" + result["variant"], "depth-16-" + result["variant"], "depth-metadata-" + result["variant"], "depth-video-" + result["variant"]}
+    else:
+        target = render_chat_revision(path, scene, arguments["output"], arguments["frame"], arguments["video"], progress_file)
+        _, prompt = prompt_for_revision(project, scene_id, revision)
+        write_prompt(target, prompt)
+        wanted = {"chat-preview-" + target.name, "chat-video-" + target.name, "chat-prompt-" + target.name}
+    progress({"phase": "publishing", "percent": 99})
+    data = chat_downloads(path, project, scene_id, revision)
+    data["downloads"] = [item for item in data["downloads"] if item["artifact_id"] in wanted]
+    return data
 
 
 def main():

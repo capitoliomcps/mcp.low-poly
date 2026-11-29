@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.4.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.8.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -83,6 +83,17 @@ Novas receitas usam `architecture/2`, com `facade_mode="volumetric"`: paredes co
 Mesma receita, versão e semente geram os mesmos objetos. Receitas `architecture/1` continuam em `facade_mode="legacy"` e reproduzem a geometria anterior. Para migrar, leia a receita, escolha explicitamente `facade_mode="volumetric"` e regenere numa nova revisão. Só os objetos da receita são reconstruídos; outros objetos, movimentos e câmera são preservados. `update_camera=true` permite reenquadrar quando solicitado. Cenas autorais antigas não são substituídas por esse gerador.
 
 A revisão mede a integridade e a repetibilidade da receita, **não certifica semelhança com a foto**. O agente precisa conferir silhueta, hierarquia, proporções, luz e geometria, usando frente, lateral e oblíqua em Color, Clay e Profundidade. Uma prévia de profundidade acompanha a captura das novas receitas volumétricas; se falhar, a revisão avisa que precisa de conferência. O interior básico tem piso, lajes e cobertura: mobiliário, divisórias e ambientes específicos precisam de modelagem adicional.
+
+No Codex e no ChatGPT, as regras de modelagem definem o piso de qualidade. O agente pode acrescentar volumes, malhas próprias e detalhes específicos da referência, conservando as verificações de escala, circulação, profundidade, continuidade e aparência. Os demais agentes seguem o método prescrito para cada família. A configuração de cada conexão determina esse perfil. O plugin e o túnel nativos já selecionam o perfil OpenAI. Para o cadastro direto no Codex, use `LOW_POLY_MODELING_CLIENT = "openai"` no ambiente daquele servidor. As outras instalações usam o perfil estrito por padrão.
+
+## Uso pelo Chat, com painel opcional
+
+O motor aceita criação, revisão, escolha de aparência, referências e câmera por ferramentas MCP, sem exigir o painel. O [guia de Chat](CHAT.md) inclui instalação do plugin local, conexão HTTP opcional, limites do Chat hospedado e exemplos de pedidos. A instalação local não comprova disponibilidade no modo Chat hospedado: esse modo exige conexão registrada na conta e teste real.
+
+- `preview_low_poly_scene`: mostra um quadro como imagem na conversa, em Color, Clay ou Profundidade, preservando a revisão.
+- `start_low_poly_render`: inicia MP4/PNG em segundo plano e retorna um `job_id` rapidamente. `get_low_poly_render_job` consulta o mesmo trabalho, inclusive de outra conexão. O servidor precisa continuar disponível; encerramento do contêiner é informado como interrupção, sem sucesso falso.
+- `get_low_poly_downloads` e `read_low_poly_artifact`: entregam arquivos por identificador da revisão como anexos MCP. `include_project=true` monta um ZIP portável da revisão, sem credenciais, tarefas internas ou outras cenas.
+- Com o perfil Docker `chat`, o serviço autenticado permite baixar arquivos grandes por links temporários exclusivos de cada arquivo. A origem padrão `127.0.0.1:57883` funciona no computador que executa o Docker; acesso de outro dispositivo exige uma origem HTTPS configurada. O token real permanece no `.env`.
 
 ## Profundidade geométrica
 
