@@ -33,7 +33,7 @@ from help_guide import HelpTopic, guided_help, help_document
 from paths import Handles, Looks, ScreenFrame, Stroke, draw_ground_path, segment_lengths, source_frame
 from trajectories import LIMIT as TRAJECTORY_LIMIT, EntryId, EntryName, TrajectoryStore
 from references import ReferenceKind, list_references, read_reference, save_reference
-from scene_spec import Camera, DepthSettings, GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from scene_spec import Camera, DepthSettings, GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Position, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
 from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
 from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
@@ -46,6 +46,7 @@ from architecture import architecture_method, plan_architecture, architecture_sc
 from crowd_spec import CrowdParameters
 from crowds import generate_crowd
 from asset_rules import asset_method
+from library_assets import catalog as library_catalog, nature_parts, pro_motions
 from choreography_spec import ChoreographyPlan, ChoreographyRecord
 from choreography import (choreography_method, compile_choreography, prepare_choreography, structural_review,
                           event_timeline, scene_story_prompt)
@@ -643,7 +644,9 @@ def get_low_poly_capabilities() -> dict:
         "keyframes": "A pose inicial está no quadro-fonte 1. Animações usam quadros-fonte em ordem crescente.",
         "camera": "Use interpolação smooth, distância de foco, profundidade de campo e rotação no eixo da câmera.",
         "mesh": "Cada peça autoral usa vértices locais Z-up, faces convexas e material fosco, metálico ou emissivo.",
-        "body_kun": "As anatomias male e female podem ser inseridas como actor ou rider em motorcycle.",
+        "characters": "A malha visível é sempre o Body-kun original male/female. actor.motion transfere um dos 24 clipes Pro da Universal Animation Library; universal_male/female usam o mesmo Body-kun com movimentos Pro padrão. Consulte list_low_poly_character_motions.",
+        "body_kun": "As anatomias originais male e female continuam disponíveis como actor ou rider em motorcycle.",
+        "local_asset_library": "list_low_poly_library_assets inventaria natureza CC0 e veículos locais; add_low_poly_nature_asset insere a natureza na cena sem Blender.",
         "composition": "compose_low_poly_scene monta rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga a partir do pedido literal; assuntos fora desses ambientes exigem subjects ou malha autoral.",
         "cinematic_direction": "plan_low_poly_camera_move propõe e direct_low_poly_camera_move publica órbita, aproximação, subida, descida ou acompanhamento preservando a identidade espacial; actor.gait aceita walk ou run sobre Body-kun.",
         "speed_windows": "Intervalos em segundos do vídeo final. Alteram juntos o tempo de câmera e objetos.",
@@ -674,6 +677,52 @@ def get_low_poly_asset_rules(category: Literal["all", "vegetation", "vehicles", 
     """Regras de qualidade por família: silhueta, construção, proporções, variação e implantação. Use antes de
     inserir vegetação ou veículos. A biblioteca não certifica beleza automaticamente; confira o resultado visual."""
     return asset_method(category)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def list_low_poly_library_assets(
+    category: Literal["all", "nature", "trees", "plants", "rocks", "nature_props", "vehicles"] = "all",
+    search: str = "", limit: Annotated[int, Field(ge=1, le=150)] = 50,
+) -> dict[str, object]:
+    """Lista a biblioteca local por nome e licença. Natureza CC0 pode entrar na cena; veículos ficam para uso local autorizado."""
+    return library_catalog(category, search, limit)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def list_low_poly_character_motions() -> dict[str, object]:
+    """Mostra os movimentos universais embutidos e os extras do pacote Pro local."""
+    included = json.loads((APP_DIR / "web" / "assets" / "universal-motions.json").read_text())
+    available = pro_motions()
+    return {"included": included, "local_pro_available": bool(available),
+            "local_pro_count": len(available), "local_pro_motions": available,
+            "model_ids": ["male", "female", "universal_male", "universal_female"],
+            "note": "motion aceita os clipes incluídos no produto; os demais clipes Pro podem ser selecionados no importador."}
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_universal_asset(name: Literal["motions"]) -> dict[str, object]:
+    """Entrega ao painel os clipes Pro CC0 para animar o Body-kun da cena aberta."""
+    content = (APP_DIR / "web" / "assets" / "universal-animation-1.glb").read_bytes()
+    return {"name": name, "data_base64": base64.b64encode(content).decode("ascii")}
+
+
+@mcp.tool()
+async def add_low_poly_nature_asset(
+    scene_id: Slug, base_revision: Revision, asset_id: Annotated[str, Field(pattern=r"^nature:[A-Za-z0-9_]+$")],
+    object_id: Slug, location: Position, project: Slug = "default",
+    height_m: Annotated[float, Field(gt=0, le=30)] | None = None,
+    rotation_z: float = 0, appearance: AppearanceMode | None = None,
+) -> dict[str, object]:
+    """Insere um modelo de natureza CC0 da biblioteca local, com materiais, em nova revisão da cena."""
+    parts, source_height = await asyncio.to_thread(nature_parts, asset_id.split(":", 1)[1])
+    scale = height_m / source_height if height_m else 1.0
+    entry = {"id": object_id, "kind": "mesh", "location": location,
+             "scale": [scale, scale, scale], "rotation_z": rotation_z, "parts": parts}
+    if appearance is not None:
+        entry["appearance"] = appearance
+    result = await revise_low_poly_scene(scene_id, base_revision, project,
+                                         upsert_objects=[ObjectChanges.model_validate(entry)], require_current=True)
+    return {**result, "library_asset": asset_id, "source_license": "CC0-1.0"}
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))

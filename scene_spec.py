@@ -1,5 +1,7 @@
 """The editable format shared by the MCP and the standalone viewer."""
 
+import json
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -40,6 +42,8 @@ Kind = Literal[
     "cube", "sphere", "cylinder", "cone", "tree", "rock", "house",
     "water", "ground", "pillar", "car", "motorcycle", "bus", "truck", "scaffolding", "mesh", "actor",
 ]
+UNIVERSAL_MOTIONS = frozenset(json.loads(
+    (Path(__file__).resolve().parent / "web" / "assets" / "universal-motions.json").read_text()))
 
 
 class SceneData(BaseModel):
@@ -62,10 +66,28 @@ class ObjectKeyframe(SceneData):
     roll: Angle | None = None
 
 
+class SeatedAction(SceneData):
+    prop: Slug
+    turn_start: Annotated[float, Field(ge=0, description="Segundos no relógio da ação, antes das rampas de slow motion.")]
+    aim_at: Annotated[float, Field(gt=0)]
+    shot_at: Annotated[float, Field(gt=0)]
+    recover_at: Annotated[float, Field(gt=0)]
+    end: Annotated[float, Field(gt=0)]
+
+    @model_validator(mode="after")
+    def ordered_action(self):
+        if not self.turn_start < self.aim_at < self.shot_at < self.recover_at < self.end:
+            raise ValueError("Ordene preparação, mira, disparo e retorno da atuação sentada.")
+        return self
+
+
 class BodyKun(SceneData):
-    model: Literal["male", "female"] = "male"
+    model: Literal["male", "female", "universal_male", "universal_female"] = "male"
     color: Color | None = None
     gait: Literal["walk", "run"] = Field("walk", exclude_if=lambda value: value == "walk")
+    motion: Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")] | None = Field(None, exclude_if=lambda value: value is None)
+    pose: Literal["standing", "seated", "driving"] = Field("standing", exclude_if=lambda value: value == "standing")
+    seated_action: SeatedAction | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Vegetation(SceneData):
@@ -127,6 +149,18 @@ class SceneObject(SceneData):
         validate_keyframes(self.keyframes)
         if self.rider and self.kind != "motorcycle":
             raise ValueError("O piloto Body-kun deve estar em um objeto motorcycle.")
+        if self.rider and self.rider.model.startswith("universal_"):
+            raise ValueError("Personagens universais ainda não têm encaixe validado para a motocicleta.")
+        if self.rider and self.rider.motion:
+            raise ValueError("Movimentos Pro ainda não têm encaixe validado para o piloto da motocicleta.")
+        if self.actor and self.actor.seated_action and self.actor.pose != "seated":
+            raise ValueError("A atuação com adereço exige um ator sentado.")
+        if self.actor and self.actor.seated_action and self.actor.model.startswith("universal_"):
+            raise ValueError("A atuação com adereço ainda exige o rig Body-kun original.")
+        if self.actor and self.actor.motion and self.actor.seated_action:
+            raise ValueError("Use a atuação sentada com adereço ou um movimento Pro, não ambos no mesmo ator.")
+        if self.actor and self.actor.motion and self.actor.motion not in UNIVERSAL_MOTIONS:
+            raise ValueError("Movimento ainda não incluído no MCP; consulte list_low_poly_character_motions.")
         if self.actor and self.kind != "actor":
             raise ValueError("Configure a anatomia do Body-kun em um objeto actor.")
         if self.vegetation and (self.kind != "tree" or len(set(self.scale)) != 1):
@@ -325,6 +359,15 @@ class SceneSpec(SceneData):
             raise ValueError("Cada objeto precisa de um id único na cena.")
         if sum(len(part.vertices) for obj in self.objects for part in obj.parts) > 64_000:
             raise ValueError("Use até 64.000 vértices somando todas as malhas autorais da cena.")
+        objects_by_id = {obj.id: obj for obj in self.objects}
+        attached_props = set()
+        for obj in self.objects:
+            action = obj.actor.seated_action if obj.actor else None
+            if action:
+                prop = objects_by_id.get(action.prop)
+                if prop is None or prop.kind != "mesh" or action.prop in attached_props:
+                    raise ValueError("A atuação exige um adereço mesh existente e exclusivo para o ator.")
+                attached_props.add(action.prop)
         targets = {"camera", *(object_path_key(obj.id) for obj in self.objects)}
         targets.update(f"camera:{camera.id}" for camera in getattr(self, "cameras", []))
         if self.ground_paths.keys() - targets:

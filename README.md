@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.9.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.10.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -56,7 +56,8 @@ Uma direção parcial já pode produzir a composição inicial no visor. O model
 
 - **Geometria.** Monte o assunto de cada projeto em peças facetadas do tipo `mesh`. Cada peça usa vértices locais, faces convexas ordenadas e material próprio, com cor, rugosidade, metal e emissão. A cena também pode usar ambientes e objetos prontos como ponto de partida.
 - **Composição por descrição.** `compose_low_poly_scene` reconhece rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga. O terreiro reaproveita a casa, a cerca, o telhado e a vegetação já modelados; galinhas animadas entram quando pedidas. Preserva pedidos como “sem pessoas” e “sem carros”; pessoas e veículos entram apenas quando pedidos para a cena atual. Para outros assuntos, informe `setting` e `subjects` com ID e tipo básico ou use `create_low_poly_scene` com malha autoral. O retorno `needs_subjects` não publica uma cena genérica.
-- **Figuras.** As versões masculinas e femininas do Body-kun do PREVIS-DIRECTOR estão disponíveis como `actor` e como `rider` sobre a moto. A versão do painel usa malhas otimizadas para WebGL com a hierarquia original do rig. Em `actor`, `gait=walk` ou `gait=run` usa a distância percorrida para mover pernas, braços, quadril e tronco de modo reproduzível, inclusive ao buscar quadros fora de ordem.
+- **Figuras.** O Body-kun original masculino e feminino é a forma visível. Para usar um dos 24 movimentos selecionados da Universal Animation Library Pro, mantenha `actor.model=male` ou `female` e defina `actor.motion` com o nome do clipe. Os aliases `universal_male` e `universal_female` aplicam movimentos Pro padrão (idle, caminhada ou corrida) ao mesmo Body-kun. `list_low_poly_character_motions` mostra os movimentos incluídos e os 120 disponíveis no pacote Pro local. Cenas antigas continuam com seus movimentos originais.
+- **Biblioteca local.** `list_low_poly_library_assets` mostra os 150 modelos CC0 de natureza e os veículos guardados em `LOW_POLY_LIBRARIES`. `add_low_poly_nature_asset` insere uma árvore, planta ou rocha como malha da cena, preservando a pergunta Clay/Color. A pasta local não é publicada; o pacote de veículos permanece somente para consulta local conforme sua licença.
 - **Direção.** Posição, escala, inclinação (`pitch` e `roll`), sombra, luz, mira e lente. A câmera e os objetos aceitam interpolação suave. `plan_low_poly_camera_move` e `direct_low_poly_camera_move` orientam órbita, aproximação, subida, descida ou acompanhamento de um assunto sem trocar a câmera nem reconstruir a cena. Percursos e cues existentes exigem edição explícita. Confira o movimento em vários quadros, principalmente junto a paredes e vãos.
 - **Tempo.** A pose inicial corresponde ao quadro-fonte 1. Os keyframes usam quadros-fonte crescentes. Cada janela de velocidade tem início e fim em segundos do clipe final e altera o relógio de todos os objetos e da câmera. O MP4 mantém a duração `frames / fps`.
 - **Coordenadas.** X e Y ficam no chão. Z aponta para cima. A rotação é em graus em torno de Z. A frente dos veículos aponta para +X no ângulo zero.

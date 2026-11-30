@@ -1,6 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import { createScene } from './scene.js';
 import { preloadRiders } from './rider.js';
+import { setUniversalAssetProvider } from './universal-characters.js';
 import { attachEmptyMonitor } from './empty-monitor.js';
 import { attachPathEditor } from './path-editor.js';
 import { attachPathLibrary } from './path-library.js';
@@ -550,6 +551,15 @@ async function callTool(name, args, timeout = 10000) {
   }
   return result;
 }
+
+setUniversalAssetProvider(async name => {
+  const result = structured(await callTool('get_low_poly_universal_asset', { name }, 60000));
+  if (!result?.data_base64) throw new Error('Personagem universal indisponível: ' + name);
+  const binary = atob(result.data_base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+});
 
 async function applyState(state) {
   if (!state || state.project !== project) return;

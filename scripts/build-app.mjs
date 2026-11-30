@@ -10,6 +10,10 @@ const [template, css, bundle] = await Promise.all([
     entryPoints: [fileURLToPath(new URL('director-app.js', web))],
     bundle: true,
     loader: { '.glb': 'binary' },
+    plugins: [{ name: 'universal-assets-on-demand', setup(bundler) {
+      bundler.onLoad({ filter: /universal-animation-1\.glb$/ }, () =>
+        ({ contents: 'export default new Uint8Array(0);', loader: 'js' }));
+    } }],
     write: false,
     minify: true,
     pure: ['console.debug'],

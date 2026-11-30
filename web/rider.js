@@ -4,6 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import maleAsset from './assets/body-kun-male.glb';
 import femaleAsset from './assets/body-kun-female.glb';
 import { walkingPose } from './walking.js';
+import { applyUniversalMotion, isUniversalModel, preloadUniversalActors } from './universal-characters.js';
 
 const assets = { male: maleAsset, female: femaleAsset };
 const templates = new Map();
@@ -15,12 +16,19 @@ const axisZ = new THREE.Vector3(0, 0, 1);
 
 export async function preloadRiders(spec) {
   const models = new Set();
+  const universalModels = new Set();
   for (const object of spec.objects ?? []) {
     const rider = object.rider;
     if (rider) models.add(rider.model ?? 'male');
-    if (object.kind === 'actor') models.add(object.actor?.model ?? 'male');
+    if (object.kind === 'actor') {
+      const model = object.actor?.model ?? 'universal_male';
+      if (isUniversalModel(model) || object.actor?.motion) {
+        universalModels.add(model);
+        models.add(model === 'universal_female' || model === 'female' ? 'female' : 'male');
+      } else models.add(model);
+    }
   }
-  await Promise.all([...models].map((model) => {
+  await Promise.all([preloadUniversalActors(universalModels), ...[...models].map((model) => {
     if (!Object.hasOwn(assets, model)) throw new Error('Unknown Body-kun model: ' + model);
     if (!pending.has(model)) {
       const bytes = assets[model];
@@ -34,7 +42,7 @@ export async function preloadRiders(spec) {
       pending.set(model, load);
     }
     return pending.get(model);
-  }));
+  })]);
 }
 
 function matte(color, roughness = 0.85, metalness = 0.05) {
@@ -375,6 +383,71 @@ export function buildRider(model, mounts, color = '#384655') {
   return group;
 }
 
+export function buildSeatedActor(model, color = '#52627a', driving = false, action = null) {
+  const { group, bones } = modelInstance(model, color);
+  group.name = 'Body-kun sentado';
+  // Pose once in model space: car translation must never trigger the pedestrian gait.
+  const pelvis = bones.get('pelvis');
+  pelvis.position.copy(pelvis.parent.worldToLocal(point([0, .80, 0])));
+  group.updateMatrixWorld(true);
+  for (const [side, sign] of [['L', -1], ['R', 1]]) {
+    reach(bones, ['thigh', 'knee', 'shin', 'foot'].map(name => name + side),
+      point([.46, .32, sign * .15]), point([1, .05, sign * .12]));
+    const hand = driving ? [.48, 1.04, sign * .18] : [.28, .95, sign * .15];
+    reach(bones, ['upper_arm', 'elbow', 'forearm', 'hand'].map(name => name + side),
+      point(hand), point([-.2, -.7, sign * .4]));
+    grip(bones, side, driving ? .75 : .35);
+  }
+  group.updateMatrixWorld(true);
+  if (action) {
+    const rest = [...bones.values()].map(bone => ({ bone, position: bone.position.clone(), quaternion: bone.quaternion.clone() }));
+    const smooth = (a, b, t) => { const u = THREE.MathUtils.clamp((t - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+    const fingerDirection = point([.88, -.475, 0]).normalize();
+    const across = axisZ.clone().negate();
+    const wristBasis = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      across, fingerDirection, new THREE.Vector3().crossVectors(across, fingerDirection)));
+    const grips = [['R', point([-.22, -.04, 0])], ['L', point([.18, -.035, 0])]];
+    group.userData.updateSeatedAction = (seconds, prop) => {
+      if (!prop) return;
+      for (const item of rest) { item.bone.position.copy(item.position); item.bone.quaternion.copy(item.quaternion); }
+      group.updateWorldMatrix(true, true);
+      const amount = smooth(action.turn_start, action.aim_at, seconds) * (1 - smooth(action.recover_at, action.end, seconds));
+      const recoil = smooth(action.shot_at, action.shot_at + .04, seconds) * (1 - smooth(action.shot_at + .04, action.shot_at + .18, seconds));
+      const rootRotation = worldRotation(group);
+      const up = axisY.clone().applyQuaternion(rootRotation);
+      // Only the upper body turns. The cached seated pelvis and leg chains never receive a gait.
+      for (const [name, degrees] of [['spine01', 25], ['spine02', 35], ['chest', 50], ['neck', 30], ['head', 40]]) {
+        const bone = bones.get(name);
+        setRotation(bone, new THREE.Quaternion().setFromAxisAngle(up, degrees * amount * toRadians).multiply(worldRotation(bone)));
+      }
+      const localAim = new THREE.Quaternion().setFromAxisAngle(axisY, (90 + 90 * amount) * toRadians);
+      const origin = point([.30, .98, 0]).lerp(point([-.30, 1.25, -.22]), amount);
+      origin.addScaledVector(axisX.clone().applyQuaternion(localAim), -.055 * recoil);
+      const worldAim = rootRotation.clone().multiply(localAim);
+      prop.position.copy(prop.parent.worldToLocal(group.localToWorld(origin)));
+      prop.quaternion.copy(worldRotation(prop.parent).invert().multiply(worldAim));
+      prop.updateWorldMatrix(true, true);
+      for (const [side, anchor] of grips) {
+        const handOrientation = worldAim.clone().multiply(wristBasis);
+        const contact = prop.localToWorld(anchor.clone());
+        const handLength = .06 * group.getWorldScale(new THREE.Vector3()).x;
+        const wrist = contact.clone().addScaledVector(axisY.clone().applyQuaternion(handOrientation), -handLength);
+        const bendDirection = point([-.2, -.8, side === 'L' ? -.5 : .5]).applyQuaternion(worldAim);
+        reach(bones, ['upper_arm', 'elbow', 'forearm', 'hand'].map(name => name + side), wrist, bendDirection);
+        setRotation(bones.get('hand' + side), handOrientation);
+        grip(bones, side, .55);
+      }
+      group.updateWorldMatrix(true, true);
+      group.userData.inspectSeatedAction = () => ({ amount, recoil, grips: grips.map(([side, anchor]) => {
+        const expected = prop.localToWorld(anchor.clone());
+        const actual = bones.get('hand' + side).localToWorld(point([0, .06, 0]));
+        return { side, error_m: actual.distanceTo(expected), expected: expected.toArray(), actual: actual.toArray() };
+      }) });
+    };
+  }
+  return group;
+}
+
 export function buildStandingActor(model, color = '#52627a') {
   const { group, bones } = modelInstance(model, color);
   group.name = 'Body-kun';
@@ -417,4 +490,10 @@ export function buildStandingActor(model, color = '#52627a') {
     pelvis.position.copy(restPelvis).addScaledVector(localUp, pose.bob).addScaledVector(localSide, pose.sway);
   };
   return group;
+}
+
+export function buildAnimatedBodyKun(model, color, motion) {
+  const base = model === 'universal_female' || model === 'female' ? 'female' : 'male';
+  const group = buildStandingActor(base, color ?? '#52627a');
+  return applyUniversalMotion(group, motion);
 }

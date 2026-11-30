@@ -1,4 +1,12 @@
-# LOW POLY DIRECTOR v0.9.0
+# LOW POLY DIRECTOR v0.10.0
+
+- Body-kun original masculino e feminino com 24 animações Pro transferidas para o rig existente. Nenhuma malha anatômica Quaternius substitui o personagem.
+- 24 movimentos selecionados da Universal Animation Library Pro, incluindo caminhada, corrida, dança, sentar e dirigir. O catálogo local informa os 120 clipes Pro disponíveis para selecionar em futuras importações.
+- Catálogo local de 150 modelos de natureza CC0 e inserção por ferramenta como malha autoral, com escolha Clay/Color. Veículos com licença restrita ficam fora do repositório.
+- O painel carrega os movimentos Pro sob demanda; prévias HTML os incorporam apenas quando a cena os usa. Nenhum aplicativo 3D externo é necessário.
+- A atuação sentada Body-kun com adereço e os testes de continuidade temporal foram integrados.
+
+## Versão anterior: v0.9.0
 
 - Direção de câmera em uma única revisão: órbita, aproximação, subida, descida e acompanhamento com mira no assunto em movimento.
 - O movimento preserva objetos, identidades, lente e percursos autorais. Câmeras já dirigidas pedem edição explícita.

@@ -20,6 +20,7 @@
 !crowds.py
 !crowd_spec.py
 !asset_rules.py
+!library_assets.py
 !choreography.py
 !choreography_spec.py
 !functional_spaces.py
@@ -38,6 +39,7 @@
 !templates/*.json
 !scripts/
 !scripts/*.mjs
+!scripts/*.py
 !scripts/github.py
 !web/
 !web/*.js
@@ -45,3 +47,5 @@
 !web/*.html
 !web/assets/
 !web/assets/*.glb
+!web/assets/*.json
+!web/assets/*.md

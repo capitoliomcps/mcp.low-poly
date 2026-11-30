@@ -5,6 +5,7 @@
 node_modules/
 __pycache__/
 output/
+projects/
 cookies/
 sessions/
 .DS_Store
@@ -15,3 +16,4 @@ PROPOSTA-VISUAL-CLAUDE.md
 Claude outputs/
 revisao/
 .docker-work/
+LOW_POLY_LIBRARIES/

@@ -59,10 +59,23 @@ async function main() {
 
   const scene = JSON.parse(await readFile(values.spec, "utf8"));
   const sceneJson = JSON.stringify(scene).replaceAll("<", "\\u003c");
+  const universalModels = new Set((scene.objects ?? [])
+    .filter(object => object.kind === 'actor' && (object.actor?.motion || ['universal_male', 'universal_female'].includes(object.actor?.model)))
+    .map(object => object.actor?.model ?? 'universal_male'));
   const result = await build({
     entryPoints: [entry],
     bundle: true,
     loader: { ".glb": "binary" },
+    plugins: [{
+      name: 'include-used-universal-models',
+      setup(bundler) {
+        bundler.onLoad({ filter: /universal-animation-1\.glb$/ }, args => {
+          const name = args.path.split('/').at(-1);
+          const needed = name === 'universal-animation-1.glb' && universalModels.size > 0;
+          return needed ? undefined : { contents: 'export default new Uint8Array(0);', loader: 'js' };
+        });
+      },
+    }],
     write: false,
     minify: true,
     legalComments: "inline",

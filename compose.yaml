@@ -2,7 +2,7 @@ name: low-poly-director
 services:
   low-poly:
     build: .
-    image: low-poly-director:0.9.0
+    image: low-poly-director:0.10.0
     init: true
     stdin_open: true
     tmpfs:
@@ -23,10 +23,14 @@ services:
       - type: bind
         source: ${LOW_POLY_PROJECTS_DIR:-${LOW_POLY_OUTPUT_DIR:-./output}}
         target: /projects
+      - type: bind
+        source: ${LOW_POLY_LIBRARY_DIR:-./LOW_POLY_LIBRARIES}
+        target: /app/LOW_POLY_LIBRARIES
+        read_only: true
   chat-http:
     profiles: [chat]
     build: .
-    image: low-poly-director:0.9.0
+    image: low-poly-director:0.10.0
     init: true
     restart: unless-stopped
     entrypoint: ["python3", "/app/chat_http.py"]
@@ -59,6 +63,10 @@ services:
       - type: bind
         source: ${LOW_POLY_PROJECTS_DIR:-${LOW_POLY_OUTPUT_DIR:-./output}}
         target: /projects
+      - type: bind
+        source: ${LOW_POLY_LIBRARY_DIR:-./LOW_POLY_LIBRARIES}
+        target: /app/LOW_POLY_LIBRARIES
+        read_only: true
   chat-tunnel:
     profiles: [chat]
     build:

@@ -4,7 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { buildCinematicCity, buildScaffolding } from './city.js';
-import { buildRider, buildStandingActor } from './rider.js';
+import { buildRider, buildStandingActor, buildSeatedActor, buildAnimatedBodyKun } from './rider.js';
+import { isUniversalModel } from './universal-characters.js';
 import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
 import { applyAppearance, neutralColor } from './appearance.js';
 import { sampleGroundPath } from './ground-path.js';
@@ -133,7 +134,13 @@ function makeKit(palette) {
     bus: (parent, color) => parent.add(buildHeavyVehicle('bus', color)),
     truck: (parent, color, entry) => parent.add(buildHeavyVehicle('truck', color, entry.variant)),
     scaffolding: (parent, color) => parent.add(buildScaffolding(color)),
-    actor: (parent, color, entry) => parent.add(buildStandingActor(entry.actor?.model ?? 'male', entry.actor?.color ?? color ?? undefined)),
+    actor: (parent, color, entry) => parent.add(
+      (entry.actor?.motion || isUniversalModel(entry.actor?.model ?? 'universal_male'))
+        ? buildAnimatedBodyKun(entry.actor?.model ?? 'universal_male', entry.actor?.color ?? color,
+          entry.actor?.motion)
+        : ['seated', 'driving'].includes(entry.actor?.pose)
+        ? buildSeatedActor(entry.actor.model ?? 'male', entry.actor.color ?? color ?? undefined, entry.actor.pose === 'driving', entry.actor.seated_action)
+        : buildStandingActor(entry.actor?.model ?? 'male', entry.actor?.color ?? color ?? undefined)),
     motorcycle: (parent, color, entry) => {
       parent.add(buildMotorcycle(color, entry.variant));
       if (entry.rider) parent.add(buildRider(entry.rider.model ?? 'male', MOTORCYCLE_MOUNTS, entry.rider.color ?? undefined));
@@ -450,10 +457,22 @@ export function buildScene(spec) {
         const walkAt = frame => groundCurve ? sampleGroundPath(groundCurve, frame) : frameAt(walkTrack, frame, smooth);
         const walk = groundCurve ? ground : walkAt(sourceFrame);
         const moving = walkAt(sourceFrame + .01).travelled - walkAt(sourceFrame - .01).travelled > 1e-8;
-        walker.userData.updateWalk(walk.travelled / object.scale.x, phase, moving, entry.actor?.gait ?? 'walk');
+        walker.userData.updateWalk(walk.travelled / object.scale.x, phase, moving, entry.actor?.gait ?? 'walk', (sourceFrame - 1) / fps);
       }
     }
+    for (const { entry, object } of placed.values()) {
+      if (entry.kind !== 'actor' || animated.has(entry.id)) continue;
+      const actor = object.children.find(child => child.userData.updateUniversal);
+      actor?.userData.updateUniversal(0, 0, false, entry.actor?.gait ?? 'walk', (sourceFrame - 1) / fps);
+    }
     choreography.applyObjects(sourceFrame);
+    for (const { entry, object } of placed.values()) {
+      const action = entry.actor?.seated_action;
+      if (action) {
+        const actor = object.children.find(child => child.userData.updateSeatedAction);
+        actor?.userData.updateSeatedAction((sourceFrame - 1) / fps, placed.get(action.prop)?.object);
+      }
+    }
     const shot = { ...frameAt(track, sourceFrame, interpolation === 'smooth') };
     const target = vector(shot.target);
     const cameraPosition = vector(shot.location);
