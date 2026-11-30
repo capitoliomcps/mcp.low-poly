@@ -56,6 +56,19 @@ class ChatMediaTests(unittest.TestCase):
             self.assertEqual(entries[key]["size"], 8)
             self.assertEqual(read_artifact(self.revision, key), b"exported")
 
+    def test_licensed_vehicle_viewer_is_local_only_while_baked_outputs_remain_downloadable(self):
+        self.write("scene.json", json.dumps({"objects": [{"id": "car", "kind": "library_vehicle",
+            "library_asset": "vehicle:Classic Car_1"}]}).encode())
+        self.write("video/scene.mp4", b"baked video")
+        entries = collect_artifacts(self.revision)
+        self.assertNotIn("viewer-html", entries)
+        self.assertIn("video-mp4", entries)
+        with self.assertRaises(ValueError):
+            read_artifact(self.revision, "viewer-html")
+        with zipfile.ZipFile(archive_revision(self.revision)["path"]) as archive:
+            self.assertNotIn("scene.html", archive.namelist())
+            self.assertIn("video/scene.mp4", archive.namelist())
+
     def test_pathnames_unknown_ids_and_wrong_roots_never_become_file_lookups(self):
         for key in ("../scene.json", "scene.json", "/etc/passwd", "file:///tmp/private", "video-mp4-extra", "", None):
             with self.subTest(key=key), self.assertRaises(ValueError):get_artifact(self.revision, key)

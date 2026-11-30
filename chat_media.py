@@ -111,8 +111,15 @@ def _variants(root: Path, folder: str):
 def collect_artifacts(revision_path: Path) -> dict[str, dict]:
     """List only known generated artifacts. This never creates or exposes arbitrary files."""
     root = _root(revision_path)
+    local_vehicles = False
+    if (root / 'scene.json').is_file():
+        with _source(root, Path('scene.json')) as source:
+            spec = json.load(source)
+        local_vehicles = any(item.get('kind') == 'library_vehicle' for item in spec.get('objects', []))
     entries = {}
     for key, (relative, mime) in _FIXED.items():
+        if local_vehicles and key == 'viewer-html':
+            continue  # The local viewer embeds licensed GLBs; only baked outputs may be downloaded.
         if entry := _entry(root, relative, mime):
             entries[key] = entry
     for variant in _variants(root, "depth"):

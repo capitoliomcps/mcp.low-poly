@@ -2,6 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps';
 import { createScene } from './scene.js';
 import { preloadRiders } from './rider.js';
 import { setUniversalAssetProvider } from './universal-characters.js';
+import { setLibraryVehicleProvider } from './library-vehicles.js';
 import { attachEmptyMonitor } from './empty-monitor.js';
 import { attachPathEditor } from './path-editor.js';
 import { attachPathLibrary } from './path-library.js';
@@ -559,6 +560,13 @@ setUniversalAssetProvider(async name => {
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   return bytes;
+});
+
+setLibraryVehicleProvider(async asset_id => {
+  const result = structured(await callTool('get_low_poly_local_vehicle_asset', { asset_id }, 60000));
+  if (!result?.data_base64) throw new Error('Veículo local indisponível: ' + asset_id);
+  const binary = atob(result.data_base64);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
 });
 
 async function applyState(state) {

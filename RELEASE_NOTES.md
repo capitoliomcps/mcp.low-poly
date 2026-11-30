@@ -1,4 +1,10 @@
-# LOW POLY DIRECTOR v0.10.0
+# LOW POLY DIRECTOR v0.11.0
+
+- Veículos do pacote Awbmecreations instalado pelo proprietário agora podem ser inseridos pelo ID do catálogo local, em Clay ou Color, com escala uniforme e animação de deslocamento.
+- O painel e o visualizador local carregam somente os modelos usados na cena. O visualizador HTML com GLB permanece local; downloads e ZIPs da revisão oferecem os resultados renderizados, como PNG e MP4.
+- Nenhum GLB licenciado foi incluído no repositório ou na imagem Docker.
+
+## Versão anterior: v0.10.0
 
 - Body-kun original masculino e feminino com 24 animações Pro transferidas para o rig existente. Nenhuma malha anatômica Quaternius substitui o personagem.
 - 24 movimentos selecionados da Universal Animation Library Pro, incluindo caminhada, corrida, dança, sentar e dirigir. O catálogo local informa os 120 clipes Pro disponíveis para selecionar em futuras importações.

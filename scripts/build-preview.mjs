@@ -1,12 +1,12 @@
 import { build } from "esbuild";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const entry = fileURLToPath(new URL("../web/entry.js", import.meta.url));
 
-function page(sceneJson, bundle) {
+function page(sceneJson, bundle, vehicleJson) {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -45,6 +45,7 @@ function page(sceneJson, bundle) {
   <p id="error" role="alert" hidden></p>
 </main>
 <script id="scene-spec" type="application/json">${sceneJson}</script>
+<script>window.lowPolyLocalVehicles=${vehicleJson};</script>
 <script>${bundle}</script>
 </body>
 </html>
@@ -59,6 +60,23 @@ async function main() {
 
   const scene = JSON.parse(await readFile(values.spec, "utf8"));
   const sceneJson = JSON.stringify(scene).replaceAll("<", "\\u003c");
+  const vehicleIds = [...new Set((scene.objects ?? [])
+    .filter(object => object.kind === 'library_vehicle').map(object => object.library_asset))];
+  if (vehicleIds.length > 32) throw new Error('Use até 32 modelos de veículo distintos na mesma cena.');
+  const library = process.env.LOW_POLY_LIBRARY_DIR ?? fileURLToPath(new URL('../LOW_POLY_LIBRARIES/', import.meta.url));
+  const vehicleDirectory = join(library, 'Low Poly Vehicles Package-Optimized Godot', 'Awbmecreations', 'Models');
+  const names = vehicleIds.length ? await readdir(vehicleDirectory) : [];
+  const vehicles = {};
+  for (const id of vehicleIds) {
+    const name = id?.startsWith('vehicle:') ? id.slice(8) : '';
+    const filename = names.find(candidate => candidate === name + '.glb');
+    if (!filename) throw new Error('Veículo não encontrado na biblioteca local: ' + id);
+    const path = join(vehicleDirectory, filename);
+    const entry = await lstat(path);
+    if (!entry.isFile() || entry.size > 5_000_000) throw new Error('Arquivo de veículo local inválido: ' + id);
+    vehicles[id] = (await readFile(path)).toString('base64');
+  }
+  const vehicleJson = JSON.stringify(vehicles).replaceAll('<', '\\u003c');
   const universalModels = new Set((scene.objects ?? [])
     .filter(object => object.kind === 'actor' && (object.actor?.motion || ['universal_male', 'universal_female'].includes(object.actor?.model)))
     .map(object => object.actor?.model ?? 'universal_male'));
@@ -85,7 +103,7 @@ async function main() {
   });
   const bundle = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
   await mkdir(values.out, { recursive: true });
-  await writeFile(join(values.out, "scene.html"), page(sceneJson, bundle));
+  await writeFile(join(values.out, "scene.html"), page(sceneJson, bundle, vehicleJson));
 }
 
 main().catch((error) => {

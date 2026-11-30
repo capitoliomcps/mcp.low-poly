@@ -46,7 +46,7 @@ from architecture import architecture_method, plan_architecture, architecture_sc
 from crowd_spec import CrowdParameters
 from crowds import generate_crowd
 from asset_rules import asset_method
-from library_assets import catalog as library_catalog, nature_parts, pro_motions
+from library_assets import catalog as library_catalog, nature_parts, pro_motions, vehicle_path
 from choreography_spec import ChoreographyPlan, ChoreographyRecord
 from choreography import (choreography_method, compile_choreography, prepare_choreography, structural_review,
                           event_timeline, scene_story_prompt)
@@ -374,6 +374,8 @@ def describe_revision(path: Path) -> dict:
         "scene_spec": artifact(path / "scene.json"),
         "viewer": artifact(path / "scene.html"),
     }
+    if any(obj.get("kind") == "library_vehicle" for obj in read_json(path / "scene.json").get("objects", [])):
+        result["viewer_local_only"] = True
     for key, file in (
         ("preview", path / "preview" / "preview.png"),
         ("inspection", path / "preview" / "inspection.json"),
@@ -415,6 +417,9 @@ def build_revision(
     *, require_current: bool = False, appearance_request_id: str | None = None,
     capture_preview: bool = False, allow_choreography_change: bool = False, rebaseline_choreography: bool = False,
 ) -> dict:
+    for item in spec.objects:
+        if item.kind == "library_vehicle":
+            vehicle_path(item.library_asset)
     previous_spec = None
     if parent:
         previous_data = read_json(revision_path(project, scene_id, parent) / "scene.json")
@@ -646,7 +651,7 @@ def get_low_poly_capabilities() -> dict:
         "mesh": "Cada peça autoral usa vértices locais Z-up, faces convexas e material fosco, metálico ou emissivo.",
         "characters": "A malha visível é sempre o Body-kun original male/female. actor.motion transfere um dos 24 clipes Pro da Universal Animation Library; universal_male/female usam o mesmo Body-kun com movimentos Pro padrão. Consulte list_low_poly_character_motions.",
         "body_kun": "As anatomias originais male e female continuam disponíveis como actor ou rider em motorcycle.",
-        "local_asset_library": "list_low_poly_library_assets inventaria natureza CC0 e veículos locais; add_low_poly_nature_asset insere a natureza na cena sem Blender.",
+        "local_asset_library": "list_low_poly_library_assets inventaria natureza CC0 e veículos locais; add_low_poly_nature_asset e add_low_poly_vehicle_asset inserem modelos na cena sem Blender. Veículos licenciados só têm visualizador local e exportações PNG/MP4.",
         "composition": "compose_low_poly_scene monta rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga a partir do pedido literal; assuntos fora desses ambientes exigem subjects ou malha autoral.",
         "cinematic_direction": "plan_low_poly_camera_move propõe e direct_low_poly_camera_move publica órbita, aproximação, subida, descida ou acompanhamento preservando a identidade espacial; actor.gait aceita walk ou run sobre Body-kun.",
         "speed_windows": "Intervalos em segundos do vídeo final. Alteram juntos o tempo de câmera e objetos.",
@@ -706,6 +711,13 @@ def get_low_poly_universal_asset(name: Literal["motions"]) -> dict[str, object]:
     return {"name": name, "data_base64": base64.b64encode(content).decode("ascii")}
 
 
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def get_low_poly_local_vehicle_asset(asset_id: str) -> dict[str, object]:
+    """Entrega ao painel local do proprietário um veículo licenciado já instalado. Não é um recurso para download."""
+    content = vehicle_path(asset_id).read_bytes()
+    return {"asset_id": asset_id, "data_base64": base64.b64encode(content).decode("ascii")}
+
+
 @mcp.tool()
 async def add_low_poly_nature_asset(
     scene_id: Slug, base_revision: Revision, asset_id: Annotated[str, Field(pattern=r"^nature:[A-Za-z0-9_]+$")],
@@ -723,6 +735,24 @@ async def add_low_poly_nature_asset(
     result = await revise_low_poly_scene(scene_id, base_revision, project,
                                          upsert_objects=[ObjectChanges.model_validate(entry)], require_current=True)
     return {**result, "library_asset": asset_id, "source_license": "CC0-1.0"}
+
+
+@mcp.tool()
+async def add_low_poly_vehicle_asset(
+    scene_id: Slug, base_revision: Revision, asset_id: str,
+    object_id: Slug, location: Position, project: Slug = "default",
+    scale: Annotated[float, Field(gt=0.05, le=50)] = 1.0,
+    rotation_z: float = 0, appearance: AppearanceMode | None = None,
+) -> dict[str, object]:
+    """Insere um veículo da biblioteca licenciada local. Apenas PNG e MP4 podem ser compartilhados."""
+    await asyncio.to_thread(vehicle_path, asset_id)
+    entry = {"id": object_id, "kind": "library_vehicle", "library_asset": asset_id,
+             "location": location, "scale": [scale, scale, scale], "rotation_z": rotation_z}
+    if appearance is not None:
+        entry["appearance"] = appearance
+    result = await revise_low_poly_scene(scene_id, base_revision, project,
+                                         upsert_objects=[ObjectChanges.model_validate(entry)], require_current=True)
+    return {**result, "library_asset": asset_id, "source_license": "Awbmecreations; local only"}
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))

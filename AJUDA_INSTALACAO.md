@@ -22,7 +22,7 @@ Antes de iniciar um projeto no painel, clique no nome dele e em **Escolher pasta
 
 A instalação baixa as dependências. Depois de construir a imagem, o serviço de cenas pode funcionar localmente sem rede.
 
-Para usar sua biblioteca de natureza e consultar os movimentos Pro, coloque os pacotes em `LOW_POLY_LIBRARIES` na raiz do projeto. Outra pasta pode ser indicada por `LOW_POLY_LIBRARY_DIR` no `.env`. A pasta entra no contêiner somente para leitura, não vai para o Git nem para a imagem Docker. O Body-kun original e 24 movimentos Pro CC0 selecionados já acompanham o MCP; a pasta local oferece o catálogo completo do pacote Pro e os 150 modelos do Ultimate Nature Pack. Veículos com licença restrita aparecem no catálogo local, sem distribuição dos arquivos originais.
+Para usar sua biblioteca de natureza, veículos e movimentos Pro, coloque os pacotes em `LOW_POLY_LIBRARIES` na raiz do projeto. Outra pasta pode ser indicada por `LOW_POLY_LIBRARY_DIR` no `.env`. A pasta entra no contêiner somente para leitura, não vai para o Git nem para a imagem Docker. O Body-kun original e 24 movimentos Pro CC0 selecionados já acompanham o MCP; a pasta local oferece o catálogo completo do pacote Pro e os 150 modelos do Ultimate Nature Pack. Os veículos do pacote Awbmecreations podem ser inseridos por ID na instalação do proprietário. O visualizador HTML que incorpora esses GLB é somente local; downloads e ZIPs excluem esse HTML e os GLB, mas oferecem a descrição da cena e os resultados renderizados, como PNG e MP4.
 
 ## Conectar ao cliente de IA
 
@@ -92,7 +92,7 @@ Depois de revisar os arquivos, criar o commit e a tag, publique a branch e a tag
 ```sh
 docker compose --env-file ../.env --profile tools build github
 docker compose --env-file ../.env --profile tools run --rm -T github status
-docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.10.0
+docker compose --env-file ../.env --profile tools run --rm -T github push --branch main --tag v0.11.0
 ```
 
-Para criar a página da versão, use `github release --tag v0.10.0 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.
+Para criar a página da versão, use `github release --tag v0.11.0 --notes RELEASE_NOTES.md` no mesmo comando Compose. O token fica no `.env`, fora do Git e do contexto de construção.

@@ -3,12 +3,13 @@
 from collections import Counter
 import json
 import math
+import os
 from pathlib import Path
 import re
 import struct
 
 
-ROOT = Path(__file__).resolve().parent / "LOW_POLY_LIBRARIES"
+ROOT = Path(os.environ.get("LOW_POLY_LIBRARY_DIR", Path(__file__).resolve().parent / "LOW_POLY_LIBRARIES"))
 NATURE = ROOT / "Ultimate Nature Pack by Quaternius" / "OBJ"
 VEHICLES = ROOT / "Low Poly Vehicles Package-Optimized Godot" / "Awbmecreations" / "Models"
 PRO_ANIMATIONS = ROOT / "Universal Animation Library[Pro]" / "Unreal-Godot" / "UAL1.glb"
@@ -25,7 +26,7 @@ def _nature_category(name: str) -> str:
 
 
 def catalog(category: str = "all", search: str = "", limit: int = 50) -> dict:
-    """Return stable IDs; never ingest unknown .blend files or restricted GLBs."""
+    """Return stable IDs without publishing library files or reading unknown .blend files."""
     items = []
     if category in {"all", "nature", "trees", "rocks", "plants", "nature_props"} and NATURE.is_dir():
         for path in sorted(NATURE.glob("*.obj")):
@@ -47,7 +48,18 @@ def catalog(category: str = "all", search: str = "", limit: int = 50) -> dict:
             "nature_source": "https://quaternius.com/packs/ultimatenature.html",
             "vehicle_source": "https://awbmecreations.itch.io/low-poly-vehicles-optimized-package",
             "local_only": ["vehicles", "unknown Blender packs"],
-            "next_tool": "add_low_poly_nature_asset"}
+            "next_tool": "add_low_poly_vehicle_asset" if category == "vehicles" else "add_low_poly_nature_asset"}
+
+
+def vehicle_path(asset_id: str) -> Path:
+    """Resolve a catalog ID by exact name; user text never becomes a filesystem path."""
+    if not asset_id.startswith("vehicle:"):
+        raise ValueError("Use um ID vehicle: do catálogo local.")
+    name = asset_id.split(":", 1)[1]
+    for path in VEHICLES.glob("*.glb"):
+        if path.stem == name and path.is_file() and path == path.resolve() and path.stat().st_size <= 5_000_000:
+            return path
+    raise ValueError("Veículo não encontrado ou inválido na biblioteca local.")
 
 
 def pro_motions() -> list[str]:

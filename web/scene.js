@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { buildCinematicCity, buildScaffolding } from './city.js';
 import { buildRider, buildStandingActor, buildSeatedActor, buildAnimatedBodyKun } from './rider.js';
 import { isUniversalModel } from './universal-characters.js';
+import { buildLibraryVehicle } from './library-vehicles.js';
 import { buildCar, buildHeavyVehicle, buildMotorcycle, MOTORCYCLE_MOUNTS } from './vehicles.js';
 import { applyAppearance, neutralColor } from './appearance.js';
 import { sampleGroundPath } from './ground-path.js';
@@ -131,6 +132,7 @@ function makeKit(palette) {
     tree: (parent, color, entry) => entry.vegetation ? parent.add(buildVegetation(entry.vegetation, color ?? palette.foliage)) : tree(parent, color), house,
     mesh: (parent, color, entry) => addMeshParts(parent, entry.parts, color ?? palette.terrain),
     car: (parent, color, entry) => parent.add(buildCar(color ?? (entry.variant === 'taxi' ? undefined : palette.accent), entry.variant)),
+    library_vehicle: (parent, _color, entry) => parent.add(buildLibraryVehicle(entry.library_asset)),
     bus: (parent, color) => parent.add(buildHeavyVehicle('bus', color)),
     truck: (parent, color, entry) => parent.add(buildHeavyVehicle('truck', color, entry.variant)),
     scaffolding: (parent, color) => parent.add(buildScaffolding(color)),
@@ -452,7 +454,7 @@ export function buildScene(spec) {
         object.position.z = -ground.position[1];
       }
       rotateObject(object, pose);
-      for (const axle of axles) axle.group.rotation.z = -(ground?.travelled ?? pose.travelled) / (axle.radius * object.scale.x);
+      for (const axle of axles) axle.group.rotation[axle.axis ?? 'z'] = -(ground?.travelled ?? pose.travelled) / (axle.radius * object.scale.x);
       if (walker) {
         const walkAt = frame => groundCurve ? sampleGroundPath(groundCurve, frame) : frameAt(walkTrack, frame, smooth);
         const walk = groundCurve ? ground : walkAt(sourceFrame);

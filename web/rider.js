@@ -5,6 +5,7 @@ import maleAsset from './assets/body-kun-male.glb';
 import femaleAsset from './assets/body-kun-female.glb';
 import { walkingPose } from './walking.js';
 import { applyUniversalMotion, isUniversalModel, preloadUniversalActors } from './universal-characters.js';
+import { preloadLibraryVehicles } from './library-vehicles.js';
 
 const assets = { male: maleAsset, female: femaleAsset };
 const templates = new Map();
@@ -28,7 +29,7 @@ export async function preloadRiders(spec) {
       } else models.add(model);
     }
   }
-  await Promise.all([preloadUniversalActors(universalModels), ...[...models].map((model) => {
+  await Promise.all([preloadUniversalActors(universalModels), preloadLibraryVehicles(spec), ...[...models].map((model) => {
     if (!Object.hasOwn(assets, model)) throw new Error('Unknown Body-kun model: ' + model);
     if (!pending.has(model)) {
       const bytes = assets[model];

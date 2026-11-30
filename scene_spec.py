@@ -40,7 +40,7 @@ PathAim = Literal["keep", "path"]
 VehicleVariant = Literal["sedan", "taxi", "utility", "flatbed", "amber"]
 Kind = Literal[
     "cube", "sphere", "cylinder", "cone", "tree", "rock", "house",
-    "water", "ground", "pillar", "car", "motorcycle", "bus", "truck", "scaffolding", "mesh", "actor",
+    "water", "ground", "pillar", "car", "motorcycle", "bus", "truck", "scaffolding", "mesh", "actor", "library_vehicle",
 ]
 UNIVERSAL_MOTIONS = frozenset(json.loads(
     (Path(__file__).resolve().parent / "web" / "assets" / "universal-motions.json").read_text()))
@@ -136,6 +136,7 @@ class SceneObject(SceneData):
     color: Color | None = None
     appearance: AppearanceMode | None = Field(None, description="Clay ou Color escolhido explicitamente pelo usuário para este item. null segue a cena; num item novo com regra ask, aguarde a resposta. Não deduza a escolha do campo color criado pelo modelo.")
     variant: VehicleVariant | None = None
+    library_asset: str | None = Field(None, exclude_if=lambda value: value is None)
     rider: BodyKun | None = None
     actor: BodyKun | None = None
     vegetation: Vegetation | None = Field(None, exclude_if=lambda value: value is None)
@@ -169,6 +170,13 @@ class SceneObject(SceneData):
             raise ValueError("Use escala uniforme para preservar a anatomia do Body-kun.")
         if (self.kind == "mesh") != bool(self.parts):
             raise ValueError("Liste as peças em parts apenas em objetos do tipo mesh.")
+        if self.kind == "library_vehicle":
+            if not self.library_asset or not self.library_asset.startswith("vehicle:") or len(self.library_asset) > 110:
+                raise ValueError("Informe library_asset com um ID vehicle: do catálogo local.")
+            if len(set(self.scale)) != 1:
+                raise ValueError("Use escala uniforme para preservar as proporções do veículo da biblioteca.")
+        elif self.library_asset:
+            raise ValueError("library_asset só é aceito em kind=library_vehicle.")
         if self.articulations:
             indices=[i for joint in self.articulations for i in joint.parts]
             if self.kind!="mesh" or max(indices)>=len(self.parts) or len(set(indices))!=len(indices):
@@ -418,6 +426,7 @@ class ObjectChanges(SceneData):
     color: Color | None = None
     appearance: AppearanceMode | None = Field(None, description="Clay ou Color escolhido pelo usuário. null explícito faz o item seguir a cena; ausência mantém a escolha existente.")
     variant: VehicleVariant | None = None
+    library_asset: str | None = None
     rider: BodyKun | None = None
     actor: BodyKun | None = None
     vegetation: Vegetation | None = None
