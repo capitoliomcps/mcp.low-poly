@@ -49,6 +49,7 @@ _TOPICS = {
             "Para árvores, use kind=tree com vegetation: species broadleaf (copa larga), conifer (conífera) ou palm (palmeira), height, crown_width, trunk_radius e seed. O motor constrói tronco, ramificação e copa próprios da família. Use escala uniforme; os parâmetros de proporção são validados.",
             "Posicione as raízes na altura do solo, varie a semente e dimensões dentro da família e preserve circulação e afastamento das fachadas. O perfil não identifica automaticamente solo, espécies da foto nem obstáculos.",
             "Para veículos, reutilize os modelos montados: car com sedan/taxi/utility, bus, truck com flatbed ou motorcycle com amber. Mantenha escala uniforme, confira rodas no piso e oriente a frente pelo sentido da pista. Use malha autoral para outra categoria.",
+            "Para personagens humanos, reutilize os Body-kuns male/female. actor.gait=walk é a passada normal; actor.gait=run dá corrida com braços, tronco e quadril coordenados. A pose depende da distância, então pausar ou buscar um quadro não muda o resultado.",
             "Confira de frente, de perfil e na câmera final. Revise proporções, sustentação, contato com o chão e materiais. Os avisos estruturais ajudam a achar deformações; a avaliação da beleza e da fidelidade exige olhar a prévia.",
         ],
         "examples": ["Adicione palmeiras Color com alturas variadas, troncos proporcionais e espaço livre na calçada.",
@@ -180,13 +181,14 @@ _TOPICS = {
             "Veja na Ficha da cena a quantidade de câmeras e qual está ativa. A câmera principal existe mesmo quando o enquadramento foi definido automaticamente.",
             "Peça pelo chat para criar uma câmera com nome, posição e direção do olhar. Informe o que precisa permanecer visível e a sensação desejada.",
             "Peça para usar a câmera escolhida. As alternativas continuam disponíveis na cena e cada uma pode receber seu próprio percurso.",
+            "Para órbita, aproximação, subida, descida ou acompanhamento, informe o assunto da cena. plan_low_poly_camera_move mostra o percurso; direct_low_poly_camera_move grava somente a câmera na revisão atual. Uma rota desenhada ou cues protegidos precisam ser editados explicitamente.",
             "Reproduza e percorra a barra de tempo. Confira a silhueta do assunto, a distância aos objetos e o instante decisivo da ação.",
         ],
         "examples": [
             "Adicione uma câmera B baixa, junto à janela, olhando para a mesa. Use essa câmera no plano.",
             "Quantas câmeras existem? Mostre de onde parte a câmera B e para onde ela vai.",
         ],
-        "tools": ["get_low_poly_trajectory", "get_low_poly_scene", "revise_low_poly_scene", "apply_low_poly_path"],
+        "tools": ["get_low_poly_trajectory", "get_low_poly_scene", "plan_low_poly_camera_move", "direct_low_poly_camera_move", "revise_low_poly_scene", "apply_low_poly_path"],
         "next": {"topic": "export", "action": "Peça a imagem ou o clipe quando o plano estiver pronto."},
     },
     "appearance": {

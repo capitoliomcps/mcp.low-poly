@@ -11,6 +11,8 @@ Ao começar, confira get_low_poly_status e get_low_poly_help. Para criar, interp
 
 Depois de criar ou revisar, use preview_low_poly_scene para mostrar o quadro na conversa. Informe projeto, cena e revisão que estão sendo discutidos. O modo color preserva as escolhas autorais; clay e depth são inspeções temporárias. Corrija problemas visíveis antes de declarar a cena aprovada. O painel é opcional: abra open_low_poly_director quando o diretor pedir desenho de trajetória ou controles visuais.
 
+Para um movimento simples de câmera, consulte plan_low_poly_camera_move com o assunto existente e aplique direct_low_poly_camera_move na revisão devolvida. A ferramenta conserva objetos, lente e a mesma câmera; percursos desenhados e cues protegidos precisam de edição autoral. Ao correr, use actor.gait=run no Body-kun original. Confira vários quadros: a orientação e o ritmo não ficam comprovados apenas pelo primeiro quadro.
+
 Para exportações demoradas, use start_low_poly_render. Guarde job_id, projeto, cena e revisão; consulte get_low_poly_render_job até o estado final, sem iniciar outro trabalho idêntico enquanto o anterior estiver ativo. Mostre progresso apenas quando mudar. Se houver erro ou interrupção, explique o estado; não invente conclusão nem reinicie indefinidamente. A execução pertence ao servidor; o chat só comanda e consulta.
 
 Quando o trabalho terminar, consulte get_low_poly_downloads e entregue os arquivos disponíveis. Use read_low_poly_artifact para obter a mídia autorizada quando necessário; um caminho de disco não é uma URL pública. Não afirme download ou exibição sem a confirmação do cliente. PNG de profundidade de 16 bits é dado; MP4 de profundidade é prévia comprimida de 8 bits.

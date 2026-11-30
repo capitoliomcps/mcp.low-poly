@@ -13,6 +13,7 @@
 !direction.py
 !direction_method.py
 !composition.py
+!cinematic_director.py
 !architecture.py
 !architecture_spec.py
 !architecture_volume.py

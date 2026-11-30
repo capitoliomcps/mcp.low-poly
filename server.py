@@ -33,13 +33,14 @@ from help_guide import HelpTopic, guided_help, help_document
 from paths import Handles, Looks, ScreenFrame, Stroke, draw_ground_path, segment_lengths, source_frame
 from trajectories import LIMIT as TRAJECTORY_LIMIT, EntryId, EntryName, TrajectoryStore
 from references import ReferenceKind, list_references, read_reference, save_reference
-from scene_spec import DepthSettings, GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
+from scene_spec import Camera, DepthSettings, GroundPath, AppearanceMode, InsertionAppearance, Kind, Lighting, ObjectChanges, PathAim, PathInterpolation, PathTarget, Preset, Revision, SceneChanges, SceneSpec, Slug, object_path_key
 from updates import UpdateChecker, startup_notice
 from projects import artifact as project_artifact, configure_project, list_folders, project_location, project_lock, project_root
 from appearance import AppearanceDrafts, appearance_summary, change_appearance, pending_summary, prepare_insertions
 from camera_moves import (CardId, CardStore, CardText, Language, Library, Move, MoveId, Seconds, compile_prompt,
                           deck_state, suggest, write_prompt)
 from composition import SceneSubject, Setting, compose, recorded_request, visual_review
+from cinematic_director import CameraMove, plan_camera_move
 from architecture_spec import ArchitectureParameters
 from architecture import architecture_method, plan_architecture, architecture_scene, architecture_objects, architecture_review
 from crowd_spec import CrowdParameters
@@ -138,6 +139,11 @@ mcp = MCPServer(
         "Não substitua árvores urbanas por cones ou veículos por caixas genéricas. Fora do catálogo, modele "
         "a silhueta autoral e inspecione perfil, frente, suporte no piso e integração com o cenário. "
         "Para ações sincronizadas use get_low_poly_choreography_method e plan_low_poly_choreography. "
+        "Para uma órbita, aproximação, subida, descida ou acompanhamento simples da câmera, use "
+        "plan_low_poly_camera_move e direct_low_poly_camera_move. O motor preserva objetos e lente e pede "
+        "edição autoral quando a câmera já tem trajetória ou cues protegidos. Confira o movimento em vários quadros. "
+        "Body-kuns usam o rig original; actor.gait=run anima a corrida pela distância percorrida, "
+        "sem reconstruir anatomia ou alterar personagens sentados. "
         "Declare preparação, instante decisivo e consequência, participantes, cues em segundos do vídeo final, "
         "identidades e quantidades protegidas. configure_low_poly_choreography publica o contrato sem reescrever "
         "as animações autorais. Trechos de um plano contínuo pertencem à mesma câmera; não crie várias câmeras "
@@ -639,6 +645,7 @@ def get_low_poly_capabilities() -> dict:
         "mesh": "Cada peça autoral usa vértices locais Z-up, faces convexas e material fosco, metálico ou emissivo.",
         "body_kun": "As anatomias male e female podem ser inseridas como actor ou rider em motorcycle.",
         "composition": "compose_low_poly_scene monta rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga a partir do pedido literal; assuntos fora desses ambientes exigem subjects ou malha autoral.",
+        "cinematic_direction": "plan_low_poly_camera_move propõe e direct_low_poly_camera_move publica órbita, aproximação, subida, descida ou acompanhamento preservando a identidade espacial; actor.gait aceita walk ou run sobre Body-kun.",
         "speed_windows": "Intervalos em segundos do vídeo final. Alteram juntos o tempo de câmera e objetos.",
         "formats": ["scene.json", "scene.html", "preview.png", "scene.mp4 (H.264)"],
         "scene_schema": SceneSpec.model_json_schema(),
@@ -854,6 +861,67 @@ async def check_low_poly_choreography(
     report=await asyncio.to_thread(audit_choreography_revision,path,scene,capture)
     return {"project":project,"scene_id":scene_id,"revision":revision,"choreography_review":report,
             "artifacts":describe_revision(path)["artifacts"]}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def plan_low_poly_camera_move(
+    request: RequestText, scene_id: Slug, project: Slug = "default", revision: Revision | None = None,
+    subject_id: Slug | None = None, move: CameraMove = "auto",
+    degrees: Annotated[float, Field(ge=-360, le=360, allow_inf_nan=False)] = 90,
+    distance: Annotated[float, Field(ge=0, le=50, allow_inf_nan=False)] = 3,
+    height: Annotated[float, Field(ge=0, le=50, allow_inf_nan=False)] = 3,
+) -> dict[str, object]:
+    """Planeja órbita, aproximação, subida, descida ou acompanhamento em uma única câmera.
+    Preserva IDs, lente, objetos e trajetos autorais. Exige subject_id quando há vários assuntos.
+    A proposta é geométrica: inspecione vãos, paredes e ritmo na prévia antes de exportar."""
+    path = revision_path(project, scene_id, revision) if revision else latest_revision(project, scene_id)
+    if path is None:
+        raise ValueError("Cena não encontrada neste projeto.")
+    scene = SceneSpec.model_validate(read_json(path / "scene.json"))
+    plan = plan_camera_move(scene, request, subject_id, move, degrees=degrees, distance=distance, height=height)
+    return {**plan, "project": project, "scene_id": scene_id, "base_revision": path.name,
+            "next_tool": "direct_low_poly_camera_move" if plan["status"] == "ready" else None}
+
+
+@mcp.tool()
+async def direct_low_poly_camera_move(
+    request: RequestText, scene_id: Slug, base_revision: Revision, project: Slug = "default",
+    subject_id: Slug | None = None, move: CameraMove = "auto",
+    degrees: Annotated[float, Field(ge=-360, le=360, allow_inf_nan=False)] = 90,
+    distance: Annotated[float, Field(ge=0, le=50, allow_inf_nan=False)] = 3,
+    height: Annotated[float, Field(ge=0, le=50, allow_inf_nan=False)] = 3,
+) -> dict[str, object]:
+    """Publica apenas o movimento da câmera planejado na revisão atual, com prévia. Se houver trajeto
+    ou cues de câmera já dirigidos, pede edição manual para não apagar trabalho autoral."""
+    base = revision_path(project, scene_id, base_revision)
+    if latest_revision(project, scene_id) != base:
+        raise ValueError("A cena recebeu outra revisão. Refaça o plano de câmera antes de aplicar.")
+    scene = SceneSpec.model_validate(read_json(base / "scene.json"))
+    plan = plan_camera_move(scene, request, subject_id, move, degrees=degrees, distance=distance, height=height)
+    if plan["status"] != "ready":
+        return {**plan, "project": project, "scene_id": scene_id, "base_revision": base_revision}
+    updated = scene.model_copy(deep=True)
+    camera = Camera.model_validate(plan["camera"])
+    if updated.active_camera:
+        for index, item in enumerate(updated.cameras):
+            if item.id == updated.active_camera:
+                updated.cameras[index] = item.model_copy(update={
+                    "interpolation": camera.interpolation, "keyframes": camera.keyframes})
+                break
+    else:
+        updated.camera = camera
+    updated = SceneSpec.model_validate(updated.model_dump(mode="json"))
+    direction = RecordedDirection(request=request, brief=DirectionBrief(
+        action="revise", intent=request[:1200],
+        staging=f"A câmera {plan['move']} acompanha o assunto {plan['subject_id']} no mesmo espaço.",
+        cinematography="Uma câmera, lente preservada, posição e mira animadas com interpolação suave.",
+        change="Alterar somente o movimento da câmera selecionada.",
+        preserve="Manter todos os objetos, identidades, aparência, relógio e percursos de outros alvos.",
+        check="Conferir a prévia, vãos, oclusões, ritmo e continuidade espacial ao longo da timeline."))
+    result = await asyncio.to_thread(build_revision, project, scene_id, updated, base_revision, direction,
+                                     require_current=True, capture_preview=True)
+    return {**result, "status": "ready" if result["visual_review"]["status"] == "ready" else "needs_refinement",
+            "camera_move": {key: plan[key] for key in ("move", "subject_id", "camera_id", "continuity", "warnings", "review_note")}}
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))

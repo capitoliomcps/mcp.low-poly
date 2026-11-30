@@ -1,4 +1,11 @@
-# LOW POLY DIRECTOR v0.8.0
+# LOW POLY DIRECTOR v0.9.0
+
+- Direção de câmera em uma única revisão: órbita, aproximação, subida, descida e acompanhamento com mira no assunto em movimento.
+- O movimento preserva objetos, identidades, lente e percursos autorais. Câmeras já dirigidas pedem edição explícita.
+- Body-kun original com corrida dirigida pela distância, braços e tronco em contrarrotação, transferência lateral de peso e postura inclinada.
+- A ajuda guiada explica as novas ferramentas e a diferença entre movimento reproduzível e checagem visual de vãos e oclusões.
+
+## Versão anterior: v0.8.0
 
 - O plugin local inicia o motor diretamente no computador e grava as cenas no disco escolhido. O ChatGPT pode acessar o mesmo motor pelo túnel privado configurado no workspace.
 - A conversa oferece prévias de quadros, acompanhamento de renderizações em segundo plano e acesso às exportações por cena e revisão.

@@ -387,25 +387,34 @@ export function buildStandingActor(model, color = '#52627a') {
   }
   group.updateMatrixWorld(true);
   // Reuse the original 63-bone rig. Cache each sagittal axis in its bone's rest frame, not an assumed bone roll.
-  const names = ['thighL', 'thighR', 'kneeL', 'kneeR', 'footL', 'footR', 'upper_armL', 'upper_armR'];
+  const names = ['thighL', 'thighR', 'kneeL', 'kneeR', 'footL', 'footR',
+    'upper_armL', 'upper_armR', 'elbowL', 'elbowR', 'pelvis', 'spine01', 'chest', 'neck'];
+  const upright = new Set(['pelvis', 'spine01', 'chest', 'neck']);
   const joints = new Map(names.map(name => {
     const bone = bones.get(name);
-    return [name, { bone, rest: bone.quaternion.clone(), axis: axisZ.clone().applyQuaternion(worldRotation(bone).invert()) }];
+    const worldAxis = upright.has(name) ? axisY : axisZ;
+    return [name, { bone, rest: bone.quaternion.clone(), axis: worldAxis.clone().applyQuaternion(worldRotation(bone).invert()) }];
   }));
   const pelvis = bones.get('pelvis'), restPelvis = pelvis.position.clone();
   const localUp = axisY.clone().applyQuaternion(worldRotation(pelvis.parent).invert());
+  const localSide = axisZ.clone().applyQuaternion(worldRotation(pelvis.parent).invert());
+  const leanAxis = axisZ.clone().applyQuaternion(worldRotation(bones.get('spine01')).invert());
   const turn = new THREE.Quaternion();
-  group.userData.updateWalk = (distance, phase, moving) => {
-    const pose = walkingPose(distance, phase, moving);
+  group.userData.updateWalk = (distance, phase, moving, gait = 'walk') => {
+    const pose = walkingPose(distance, phase, moving, gait);
     const angles = {
       thighL: pose.left, thighR: pose.right, kneeL: pose.leftKnee, kneeR: pose.rightKnee,
       footL: -pose.left - pose.leftKnee, footR: -pose.right - pose.rightKnee,
-      upper_armL: -pose.left * .62, upper_armR: -pose.right * .62,
+      upper_armL: pose.armLeft, upper_armR: pose.armRight,
+      elbowL: pose.elbowFlex, elbowR: pose.elbowFlex,
+      pelvis: pose.pelvisTwist, spine01: pose.chestTwist * .45,
+      chest: pose.chestTwist * .55, neck: pose.neckTwist,
     };
     for (const [name, joint] of joints) {
       joint.bone.quaternion.copy(joint.rest).multiply(turn.setFromAxisAngle(joint.axis, angles[name]));
     }
-    pelvis.position.copy(restPelvis).addScaledVector(localUp, pose.bob);
+    bones.get('spine01').quaternion.multiply(turn.setFromAxisAngle(leanAxis, pose.forwardLean));
+    pelvis.position.copy(restPelvis).addScaledVector(localUp, pose.bob).addScaledVector(localSide, pose.sway);
   };
   return group;
 }

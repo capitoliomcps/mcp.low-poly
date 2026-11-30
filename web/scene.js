@@ -389,7 +389,7 @@ export function buildScene(spec) {
         return { frame: pose.frame, travelled };
       });
     }
-    return { object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase: walkingPhase(entry.id) };
+    return { entry, object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase: walkingPhase(entry.id) };
   }
 
   for (const entry of spec.objects ?? []) {
@@ -435,7 +435,7 @@ export function buildScene(spec) {
       sourceFrame += fps * Math.max(0, Math.min(screenTime, end) - start) * (rate - 1);
     }
     choreography.resetObjects();
-    for (const { object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase } of animated.values()) {
+    for (const { entry, object, track, axles, smooth, groundTrack, groundCurve, walker, walkTrack, phase } of animated.values()) {
       const pose = frameAt(track, sourceFrame, smooth);
       object.position.copy(vector(pose.location));
       // On a curve the wheels turn by the real distance along it (the heading stays as directed; see Chamada 02).
@@ -450,7 +450,7 @@ export function buildScene(spec) {
         const walkAt = frame => groundCurve ? sampleGroundPath(groundCurve, frame) : frameAt(walkTrack, frame, smooth);
         const walk = groundCurve ? ground : walkAt(sourceFrame);
         const moving = walkAt(sourceFrame + .01).travelled - walkAt(sourceFrame - .01).travelled > 1e-8;
-        walker.userData.updateWalk(walk.travelled / object.scale.x, phase, moving);
+        walker.userData.updateWalk(walk.travelled / object.scale.x, phase, moving, entry.actor?.gait ?? 'walk');
       }
     }
     choreography.applyObjects(sourceFrame);

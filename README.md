@@ -1,6 +1,6 @@
 # LOW POLY DIRECTOR
 
-**v0.8.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
+**v0.9.0** · [Instalar e começar](AJUDA_INSTALACAO.md) · [Notas da versão](RELEASE_NOTES.md)
 
 MCP local para dirigir cenas 3D low poly no chat, acompanhar a composição em um painel e exportar clipes de referência para IAs de vídeo. A cena é desenhada com Three.js e reproduzida em HTML. O FFmpeg codifica a captura do navegador em MP4.
 
@@ -56,8 +56,8 @@ Uma direção parcial já pode produzir a composição inicial no visor. O model
 
 - **Geometria.** Monte o assunto de cada projeto em peças facetadas do tipo `mesh`. Cada peça usa vértices locais, faces convexas ordenadas e material próprio, com cor, rugosidade, metal e emissão. A cena também pode usar ambientes e objetos prontos como ponto de partida.
 - **Composição por descrição.** `compose_low_poly_scene` reconhece rua urbana, Manhattanhenge, vila costeira e terreiro da caatinga. O terreiro reaproveita a casa, a cerca, o telhado e a vegetação já modelados; galinhas animadas entram quando pedidas. Preserva pedidos como “sem pessoas” e “sem carros”; pessoas e veículos entram apenas quando pedidos para a cena atual. Para outros assuntos, informe `setting` e `subjects` com ID e tipo básico ou use `create_low_poly_scene` com malha autoral. O retorno `needs_subjects` não publica uma cena genérica.
-- **Figuras.** As versões masculinas e femininas do Body-kun do PREVIS-DIRECTOR estão disponíveis como `actor` e como `rider` sobre a moto. A versão do painel usa malhas otimizadas para WebGL com a hierarquia original do rig.
-- **Direção.** Posição, escala, inclinação (`pitch` e `roll`), sombra, luz, mira e lente. A câmera e os objetos aceitam interpolação suave. Use rotação de câmera, profundidade de campo e foco no assunto para mostrar a silhueta e destacar a ação.
+- **Figuras.** As versões masculinas e femininas do Body-kun do PREVIS-DIRECTOR estão disponíveis como `actor` e como `rider` sobre a moto. A versão do painel usa malhas otimizadas para WebGL com a hierarquia original do rig. Em `actor`, `gait=walk` ou `gait=run` usa a distância percorrida para mover pernas, braços, quadril e tronco de modo reproduzível, inclusive ao buscar quadros fora de ordem.
+- **Direção.** Posição, escala, inclinação (`pitch` e `roll`), sombra, luz, mira e lente. A câmera e os objetos aceitam interpolação suave. `plan_low_poly_camera_move` e `direct_low_poly_camera_move` orientam órbita, aproximação, subida, descida ou acompanhamento de um assunto sem trocar a câmera nem reconstruir a cena. Percursos e cues existentes exigem edição explícita. Confira o movimento em vários quadros, principalmente junto a paredes e vãos.
 - **Tempo.** A pose inicial corresponde ao quadro-fonte 1. Os keyframes usam quadros-fonte crescentes. Cada janela de velocidade tem início e fim em segundos do clipe final e altera o relógio de todos os objetos e da câmera. O MP4 mantém a duração `frames / fps`.
 - **Coordenadas.** X e Y ficam no chão. Z aponta para cima. A rotação é em graus em torno de Z. A frente dos veículos aponta para +X no ângulo zero.
 - **Arquivos.** Cada mudança cria uma nova revisão com JSON de cena e HTML offline. A exportação gera PNG e MP4 H.264, com pixels `yuv420p` e sem áudio. O MP4 é o arquivo a fornecer como referência a uma IA de vídeo compatível.
@@ -213,6 +213,7 @@ Use `LOW_POLY_UPDATE_CHECK=0` no `.env` para desativar as consultas. A instalaç
 | `get_low_poly_choreography_method`, `plan_low_poly_choreography` | Expõem o método e planejam acontecimentos, movimentos e continuidade sem publicar. |
 | `configure_low_poly_choreography`, `get_low_poly_choreography` | Aplicam ou leem o contrato da revisão; retirar a sobreposição volta à animação autoral. |
 | `check_low_poly_choreography` | Confere momentos, leitura, folgas e movimento no motor real; pode capturar PNGs. |
+| `plan_low_poly_camera_move`, `direct_low_poly_camera_move` | Planejam e aplicam uma manobra de câmera sobre a revisão atual, preservando objetos, lente e percursos autorais. |
 | `plan_low_poly_opening` | Gera uma parede com vão real e folha articulada opcional, sem inserir na cena. |
 | `get_low_poly_example` | Abre o roteiro 3D completo de um exemplo pelo nome. |
 | `create_low_poly_scene` | Compõe uma cena inicial e salva uma revisão. |

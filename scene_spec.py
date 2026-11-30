@@ -65,6 +65,7 @@ class ObjectKeyframe(SceneData):
 class BodyKun(SceneData):
     model: Literal["male", "female"] = "male"
     color: Color | None = None
+    gait: Literal["walk", "run"] = Field("walk", exclude_if=lambda value: value == "walk")
 
 
 class Vegetation(SceneData):

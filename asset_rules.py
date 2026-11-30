@@ -24,8 +24,9 @@ def asset_method(category="all"):
         },
         "characters":{
             "reference": "Reutilize Body-kun male/female, anatomias e rig originais; não reconstrua bonecos genéricos.",
-            "construction": "Escala uniforme, mãos e articulações preservadas. A passada acompanha distância; pessoas diferentes recebem fases e velocidades próprias.",
+            "construction": "Escala uniforme, mãos e articulações preservadas. actor.gait=walk ou run anima membros, quadril e tronco pelo percurso; pausar ou buscar quadros produz a mesma pose. Pessoas diferentes recebem fases próprias.",
             "placement": "Use corredores e obstáculos declarados; uma multidão não ocupa automaticamente toda a caixa de uma malha arquitetônica.",
+            "execution": "Defina gait somente no actor Body-kun em pé. Personagens sentados e pilotos mantêm suas poses próprias. Confira contato dos pés, ritmo e silhueta ao longo da cena; não há cinemática inversa de terreno nesta versão.",
         },
     }
     selected=rules if category=="all" else {category:rules[category]}
