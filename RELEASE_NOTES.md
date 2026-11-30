@@ -1,4 +1,10 @@
-# LOW POLY DIRECTOR v0.11.0
+# LOW POLY DIRECTOR v0.11.1
+
+- A revisão visual reconhece veículos locais como veículos completos e respeita pedidos como “sem carros”.
+- O planejamento de multidões reserva um espaço conservador para veículos da biblioteca local, conforme a categoria sugerida pelo nome do modelo.
+- As regras de qualidade descrevem a inserção local e o uso dos resultados renderizados.
+
+## Versão anterior: v0.11.0
 
 - Veículos do pacote Awbmecreations instalado pelo proprietário agora podem ser inseridos pelo ID do catálogo local, em Clay ou Color, com escala uniforme e animação de deslocamento.
 - O painel e o visualizador local carregam somente os modelos usados na cena. O visualizador HTML com GLB permanece local; downloads e ZIPs da revisão oferecem os resultados renderizados, como PNG e MP4.

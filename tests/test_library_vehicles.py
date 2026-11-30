@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from composition import visual_review
 from library_assets import catalog, vehicle_path
 from scene_spec import SceneObject, SceneSpec
 from server import add_low_poly_vehicle_asset, build_revision, director_state, get_low_poly_local_vehicle_asset
@@ -59,3 +60,13 @@ class VehicleLibraryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "escala uniforme"):
             SceneObject(id="car-01", kind="library_vehicle", library_asset="vehicle:Sample Car", scale=(1, 2, 1))
         self.assertEqual(director_state("film", "test-scene")["revision"], base["revision"])
+
+    async def test_visual_review_counts_a_library_model_as_a_vehicle(self):
+        scene = SceneSpec(name="car", objects=[
+            SceneObject(id="car-01", kind="library_vehicle", library_asset="vehicle:Sample Car", appearance="color")
+        ])
+        review = visual_review(scene, "Mostre um carro")
+        self.assertEqual(review["checks"]["vehicles"], 1)
+        self.assertFalse(any("forma básica" in warning for warning in review["warnings"]))
+        excluded = visual_review(scene, "Sem carros")
+        self.assertTrue(any("carros" in warning for warning in excluded["warnings"]))

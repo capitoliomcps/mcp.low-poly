@@ -76,8 +76,8 @@ def generate_crowd(scene,parameters=None):
     # Reserve conservative swept envelopes of existing native assets. Author meshes still need explicit obstacles:
     # a whole facade/ground mesh's axis-aligned box is not a reliable walking obstacle.
     reserved=[]
-    radii={"actor":.45,"car":2.7,"bus":6.5,"truck":5,"motorcycle":1.6,"tree":.7}
-    heights={"actor":2,"car":2,"bus":3.4,"truck":3.5,"motorcycle":1.5,"tree":2.5}
+    radii={"actor":.45,"car":2.7,"bus":6.5,"truck":5,"motorcycle":1.6,"tree":.7,"library_vehicle":6.5}
+    heights={"actor":2,"car":2,"bus":3.4,"truck":3.5,"motorcycle":1.5,"tree":2.5,"library_vehicle":3.5}
     for item in others:
         if item.kind not in radii:continue
         points=[item.location,*[key.location for key in item.keyframes]]
@@ -86,8 +86,15 @@ def generate_crowd(scene,parameters=None):
             points += [(key.position[0],key.position[1],item.location[2]) for key in path.keyframes]
             points += [(point[0],point[1],item.location[2]) for key in path.keyframes for point in (key.handle_in,key.handle_out) if point is not None]
         cx=sum(point[0] for point in points)/len(points);cy=sum(point[1] for point in points)/len(points)
-        asset_radius=(item.vegetation.crown_width*.65 if item.vegetation else radii[item.kind])*max(item.scale)
-        asset_height=(item.vegetation.height*1.05 if item.vegetation else heights[item.kind])*max(item.scale)
+        library_name=(item.library_asset or "").casefold() if item.kind=="library_vehicle" else ""
+        library_radius=(1.6 if any(word in library_name for word in ("bike", "motorcycle", "scooter")) else
+                        5 if any(word in library_name for word in ("truck", "van", "pick up")) else
+                        2.7 if any(word in library_name for word in ("car", "taxi", "sedan")) else 6.5)
+        library_height=1.5 if library_radius==1.6 else 2 if library_radius==2.7 else 3.5
+        asset_radius=(item.vegetation.crown_width*.65 if item.vegetation else
+                      library_radius if item.kind=="library_vehicle" else radii[item.kind])*max(item.scale)
+        asset_height=(item.vegetation.height*1.05 if item.vegetation else
+                      library_height if item.kind=="library_vehicle" else heights[item.kind])*max(item.scale)
         swept=max(math.hypot(point[0]-cx,point[1]-cy) for point in points)+asset_radius
         tilted=bool(item.pitch or item.roll or any(key.pitch or key.roll for key in item.keyframes))
         reserved.append((cx,cy,swept,min(point[2] for point in points)-(asset_radius if tilted else 0),

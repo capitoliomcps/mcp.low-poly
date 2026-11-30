@@ -19,7 +19,7 @@ def asset_method(category="all"):
             "construction": "Reutilize a biblioteca nativa: carroceria, cabine, vidros, rodas e eixos já montados. Motorcycle pode usar o piloto Body-kun original.",
             "variation": "Varie cor, variante e escala uniforme. Não alongue apenas um eixo para inventar outro modelo; modele a categoria ausente de forma autoral e confira perfil, frente e vista de cima.",
             "placement": "Oriente o veículo pela pista. Planeje velocidade e distância de seguimento; verifique rodas no piso, sentido da carroceria e conflitos com pedestres antes de exportar.",
-            "execution": "Use kind=car/bus/truck/motorcycle e uma variant válida, com escala uniforme. Os GLB Awbmecreations na pasta local são inventariados, mas a licença não permite incluí-los no produto público nem em HTML exportado acessível como arquivo-fonte.",
+            "execution": "Use kind=car/bus/truck/motorcycle e uma variant válida, com escala uniforme. Para um modelo Awbmecreations comprado e instalado localmente, consulte list_low_poly_library_assets(category=vehicles) e insira o ID com add_low_poly_vehicle_asset. O visualizador HTML com GLB fica no computador do proprietário; compartilhe PNG/MP4 renderizados.",
             "example": {"id":"carro-01","kind":"car","variant":"sedan","location":[0,0,0],"scale":[1,1,1],"rotation_z":0},
         },
         "characters":{
@@ -38,7 +38,7 @@ def asset_method(category="all"):
 def asset_warnings(spec):
     warnings=[]
     for item in spec.objects:
-        if item.kind in {"car","bus","truck","motorcycle"}:
+        if item.kind in {"car","bus","truck","motorcycle","library_vehicle"}:
             if max(item.scale)/min(item.scale)>1.25:
                 warnings.append(f"{item.id}: escala não uniforme deforma carroceria, rodas e proporções; use escala uniforme ou modele uma variante própria.")
             if abs(item.pitch)>25 or abs(item.roll)>25:

@@ -214,10 +214,11 @@ def visual_review(spec: SceneSpec, request: str | None = None, preview: Path | N
     kinds = [item.kind for item in spec.objects]
     if spec.preset == "studio" and not kinds and not re.search(r"\b(vazi[ao]|limp[ao]|empty|blank)\b", text):
         warnings.append("A cena não contém assunto modelado.")
-    if (spec.preset == "studio" and len(spec.objects) == 1 and spec.objects[0].kind != "mesh"
+    if (spec.preset == "studio" and len(spec.objects) == 1
+            and spec.objects[0].kind in {"cube", "sphere", "cylinder", "cone", "pillar", "ground", "water", "rock"}
             and not re.search(r"\b(minimal|abstrat|abstract)\w*", text)):
         warnings.append("O assunto usa apenas uma forma básica; modele a silhueta característica antes de concluir.")
-    for noun, forbidden in (("pessoas", {"actor"}), ("carros", {"car", "bus", "truck", "motorcycle"})):
+    for noun, forbidden in (("pessoas", {"actor"}), ("carros", {"car", "bus", "truck", "motorcycle", "library_vehicle"})):
         marker = r"pessoa|pessoas|pedestre|pedestres|personagem|personagens|person|people" if noun == "pessoas" else r"carro|carros|veiculo|veiculos|car|cars"
         if re.search(rf"\b(?:sem|nenhum|nenhuma)\s+(?:\w+\s+)?(?:{marker})\b", text) and any(kind in forbidden for kind in kinds):
             warnings.append(f"A cena contém {noun} apesar do pedido para excluí-los.")
@@ -254,7 +255,7 @@ def visual_review(spec: SceneSpec, request: str | None = None, preview: Path | N
                       "more_hidden": max(0, len(hidden) - 8)}
     return {"status": "review" if warnings else "ready", "checks": {
         "subject_objects": len(kinds), "preset": spec.preset, "camera_defined": spec.camera is not None,
-        "actors": kinds.count("actor"), "vehicles": sum(kind in {"car", "bus", "truck", "motorcycle"} for kind in kinds),
+        "actors": kinds.count("actor"), "vehicles": sum(kind in {"car", "bus", "truck", "motorcycle", "library_vehicle"} for kind in kinds),
     }, "preview_metrics": metrics, "visibility": visibility, "warnings": warnings,
             "architecture": architecture_review(spec),
             "scope": "Confere estrutura, exclusões explícitas e legibilidade básica da prévia; referências visuais exigem inspeção humana ou do agente."}
